@@ -1,0 +1,434 @@
+#!/usr/bin/env node
+/* eslint-disable @typescript-eslint/no-require-imports */
+/**
+ * DUOLAND · database verification
+ *
+ * Boots a throwaway PostgreSQL cluster, recreates the small parts of the
+ * Supabase environment the migrations depend on (auth.uid(), storage, realtime),
+ * applies `supabase/migrations/*.sql` and then exercises the rules the UI is
+ * never trusted with: the two-person cap, one-space-per-user, invite exhaustion,
+ * rate limiting, RLS isolation between spaces and receipt permissions.
+ *
+ * Usage:
+ *   npm i -D pg embedded-postgres
+ *   node scripts/verify-db.cjs
+ *
+ * Optional env: PG_PORT (default 55432), PG_DATA_DIR (default ./.pg-test)
+ */
+const fs = require("node:fs");
+const path = require("node:path");
+
+let EmbeddedPostgres;
+try {
+  EmbeddedPostgres = require("embedded-postgres").default ?? require("embedded-postgres");
+} catch {
+  console.error("Missing dev dependency. Run: npm i -D pg embedded-postgres");
+  process.exit(1);
+}
+const { Client } = require("pg");
+
+const ROOT = path.resolve(__dirname, "..");
+const MIGRATIONS_DIR = path.join(ROOT, "supabase", "migrations");
+const PORT = Number(process.env.PG_PORT ?? 55432);
+const DATA_DIR = process.env.PG_DATA_DIR ?? path.join(ROOT, ".pg-test");
+
+const STUBS = `
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+
+do $$ begin create role anon nologin; exception when duplicate_object then null; end $$;
+do $$ begin create role authenticated nologin; exception when duplicate_object then null; end $$;
+grant usage on schema public to anon, authenticated;
+
+-- auth ------------------------------------------------------------------
+create schema if not exists auth;
+create table if not exists auth.users (
+  id uuid primary key,
+  email text,
+  raw_user_meta_data jsonb default '{}'::jsonb
+);
+create or replace function auth.uid() returns uuid
+language sql stable as $fn$
+  select nullif(
+    nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub',
+    ''
+  )::uuid;
+$fn$;
+
+-- storage ---------------------------------------------------------------
+create schema if not exists storage;
+create table if not exists storage.buckets (
+  id text primary key,
+  name text not null,
+  public boolean default false,
+  file_size_limit bigint,
+  allowed_mime_types text[]
+);
+create table if not exists storage.objects (
+  id uuid primary key default gen_random_uuid(),
+  bucket_id text,
+  name text,
+  owner uuid
+);
+alter table storage.objects enable row level security;
+grant select, insert, update, delete on storage.objects to authenticated;
+
+-- realtime --------------------------------------------------------------
+create schema if not exists realtime;
+create table if not exists realtime.messages (
+  id bigint generated always as identity primary key,
+  topic text,
+  extension text,
+  event text,
+  payload jsonb,
+  private boolean default true,
+  inserted_at timestamptz default now()
+);
+alter table realtime.messages enable row level security;
+create or replace function realtime.topic() returns text
+language sql stable as $fn$
+  select current_setting('duoland.realtime_topic', true);
+$fn$;
+grant select, insert on realtime.messages to authenticated;
+grant usage on schema storage, realtime to authenticated;
+`;
+
+const results = [];
+function record(name, ok, detail) {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  — ${detail}` : ""}`);
+}
+
+async function expectError(promise, matcher) {
+  try {
+    await promise;
+    return false;
+  } catch (error) {
+    return matcher ? String(error.message).includes(matcher) : true;
+  }
+}
+
+async function main() {
+  const pg = new EmbeddedPostgres({
+    databaseDir: DATA_DIR,
+    user: "postgres",
+    password: "postgres",
+    port: PORT,
+    persistent: false,
+  });
+
+  // Always start from a clean cluster so reruns are deterministic.
+  fs.rmSync(DATA_DIR, { recursive: true, force: true });
+  await pg.initialise();
+  await pg.start();
+  await pg.createDatabase("duoland");
+
+  const config = { host: "127.0.0.1", port: PORT, user: "postgres", password: "postgres", database: "duoland" };
+  const admin = new Client(config);
+  admin.on("error", () => {});
+  await admin.connect();
+
+  try {
+    await admin.query(STUBS);
+
+    const files = fs
+      .readdirSync(MIGRATIONS_DIR)
+      .filter((file) => file.endsWith(".sql"))
+      .sort();
+
+    for (const file of files) {
+      const sql = fs.readFileSync(path.join(MIGRATIONS_DIR, file), "utf8");
+      await admin.query(sql);
+      console.log(`applied  ${file}`);
+    }
+
+    // ------------------------------------------------------------------
+    // Fixtures
+    // ------------------------------------------------------------------
+    const ids = {
+      a: "11111111-1111-4111-8111-111111111111",
+      b: "22222222-2222-4222-8222-222222222222",
+      c: "33333333-3333-4333-8333-333333333333",
+      d: "44444444-4444-4444-8444-444444444444",
+      e: "55555555-5555-4555-8555-555555555555",
+      f: "66666666-6666-4666-8666-666666666666",
+      g: "77777777-7777-4777-8777-777777777777",
+    };
+
+    for (const [name, id] of Object.entries(ids)) {
+      await admin.query("insert into auth.users (id, email) values ($1, $2)", [
+        id,
+        `${name}@duoland.test`,
+      ]);
+    }
+
+    // profiles are created by the auth trigger
+    const profileCount = await admin.query("select count(*)::int as c from public.profiles");
+    record("signup trigger creates a profile row", profileCount.rows[0].c === Object.keys(ids).length);
+
+    for (const name of Object.keys(ids)) {
+      await admin.query("update public.profiles set username = $1 where id = $2", [
+        `user_${name}`,
+        ids[name],
+      ]);
+    }
+
+    // ------------------------------------------------------------------
+    // Session helpers
+    // ------------------------------------------------------------------
+    const connectAs = async (userId) => {
+      const client = new Client(config);
+      client.on("error", () => {});
+      await client.connect();
+      await client.query("set role authenticated");
+      await client.query("select set_config('request.jwt.claims', $1, false)", [
+        JSON.stringify({ sub: userId, role: "authenticated" }),
+      ]);
+      return client;
+    };
+
+    const a = await connectAs(ids.a);
+
+    // ------------------------------------------------------------------
+    // Space creation
+    // ------------------------------------------------------------------
+    const created = await a.query("select * from public.create_space()");
+    const spaceId = created.rows[0].space_id;
+    const inviteCode = created.rows[0].invite_code;
+
+    record("owner can create a space", Boolean(spaceId) && created.rows[0].invite_code !== undefined);
+    record("invite code has the documented format", /^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$/.test(inviteCode), inviteCode);
+
+    const createdAgain = await expectError(a.query("select * from public.create_space()"), "ALREADY_IN_SPACE");
+    record("a user cannot create a second space", createdAgain);
+
+    // Unauthenticated users cannot call privileged RPCs at all.
+    const anon = new Client(config);
+    anon.on("error", () => {});
+    await anon.connect();
+    await anon.query("set role anon");
+    const anonRpc = await expectError(anon.query("select * from public.create_space()"));
+    record("anon cannot execute create_space", anonRpc);
+    await anon.end();
+
+    // ------------------------------------------------------------------
+    // Second member joins
+    // ------------------------------------------------------------------
+    const b = await connectAs(ids.b);
+    const joined = await b.query("select public.join_space($1) as result", [inviteCode]);
+    record(
+      "second user joins with the invite code",
+      joined.rows[0].result?.ok === true && joined.rows[0].result?.space_id === spaceId,
+    );
+
+    const members = await admin.query("select count(*)::int as c from public.space_members where space_id = $1", [spaceId]);
+    record("space has exactly two members", members.rows[0].c === 2);
+
+    const spaceRow = await admin.query("select member_count from public.spaces where id = $1", [spaceId]);
+    record("member_count is maintained at 2", spaceRow.rows[0].member_count === 2);
+
+    // Third user with the (already used) code.
+    const c = await connectAs(ids.c);
+    const thirdJoin = await c.query("select public.join_space($1) as result", [inviteCode]);
+    record("third user cannot join with a used code", thirdJoin.rows[0].result?.error === "CODE_ALREADY_USED");
+
+    // Third user cannot join by any other route either.
+    const directInsert = await expectError(
+      admin.query("insert into public.space_members (space_id, user_id, role) values ($1, $2, 'partner')", [spaceId, ids.c]),
+      "SPACE_FULL",
+    );
+    record("database rejects a third membership row (SPACE_FULL)", directInsert);
+
+    const clientInsert = await expectError(
+      c.query("insert into public.space_members (space_id, user_id, role) values ($1, $2, 'partner')", [spaceId, ids.c]),
+    );
+    record("authenticated client cannot insert memberships directly", clientInsert);
+
+    // A member of one space cannot join another.
+    const outsiderCreate = await c.query("select * from public.create_space()");
+    const otherJoin = await a.query("select public.join_space($1) as result", [outsiderCreate.rows[0].invite_code]);
+    record("a user cannot join a second space", otherJoin.rows[0].result?.error === "ALREADY_IN_SPACE");
+
+    // ------------------------------------------------------------------
+    // RLS isolation
+    // ------------------------------------------------------------------
+    const sent = await a.query(
+      "insert into public.messages (space_id, sender_id, body) values ($1, $2, $3) returning id",
+      [spaceId, ids.a, "hello from A"],
+    );
+    record("member can send a message", Boolean(sent.rows[0]?.id));
+
+    const bRead = await b.query("select body from public.messages where space_id = $1", [spaceId]);
+    record("partner can read the message", bRead.rows.length === 1 && bRead.rows[0].body === "hello from A");
+
+    const cRead = await c.query("select body from public.messages where space_id = $1", [spaceId]);
+    record("user from another space reads zero messages", cRead.rows.length === 0);
+
+    const cSpy = await expectError(
+      c.query("insert into public.messages (space_id, sender_id, body) values ($1, $2, 'intrusion')", [spaceId, ids.c]),
+    );
+    record("user from another space cannot post into the space", cSpy);
+
+    const impersonate = await expectError(
+      b.query("insert into public.messages (space_id, sender_id, body) values ($1, $2, 'spoof')", [spaceId, ids.a]),
+    );
+    record("a member cannot spoof another sender_id", impersonate);
+
+    const cProfiles = await c.query("select id from public.profiles where id = $1", [ids.a]);
+    const bProfiles = await b.query("select id from public.profiles where id = $1", [ids.a]);
+    record("partner can read the partner profile", bProfiles.rows.length === 1);
+    record("outsider cannot read the partner profile", cProfiles.rows.length === 0);
+
+    const cInvites = await c.query("select code from public.invitations where space_id = $1", [spaceId]);
+    record("outsider cannot read invitations", cInvites.rows.length === 0);
+
+    // ------------------------------------------------------------------
+    // Receipts
+    // ------------------------------------------------------------------
+    const outsiderReceipt = await expectError(c.query("select public.mark_messages_read($1)", [spaceId]), "FORBIDDEN");
+    record("outsider cannot mark messages read", outsiderReceipt);
+
+    const delivered = await b.query("select public.mark_messages_delivered($1) as n", [spaceId]);
+    record("partner marks the message delivered", delivered.rows[0].n === 1);
+
+    const read = await b.query("select public.mark_messages_read($1) as n", [spaceId]);
+    record("partner marks the message read", read.rows[0].n === 1);
+
+    const senderView = await a.query("select read_at, delivered_at from public.messages where id = $1", [sent.rows[0].id]);
+    record("sender sees delivered + read receipts", Boolean(senderView.rows[0].read_at && senderView.rows[0].delivered_at));
+
+    const ownReceipt = await a.query("select public.mark_messages_read($1) as n", [spaceId]);
+    record("sender cannot mark their own message as read", ownReceipt.rows[0].n === 0);
+
+    // ------------------------------------------------------------------
+    // Input validation at the database level
+    // ------------------------------------------------------------------
+    const empty = await expectError(
+      a.query("insert into public.messages (space_id, sender_id, body) values ($1, $2, '   ')", [spaceId, ids.a]),
+      "messages_body_",
+    );
+    record("whitespace-only message is rejected by the database", empty);
+
+    const tooLong = await expectError(
+      a.query("insert into public.messages (space_id, sender_id, body) values ($1, $2, $3)", [spaceId, ids.a, "x".repeat(4001)]),
+      "messages_body_length",
+    );
+    record("over-long message is rejected by the database", tooLong);
+
+    const fakeReceipt = await expectError(
+      a.query(
+        "insert into public.messages (space_id, sender_id, body, read_at) values ($1, $2, 'sneaky', now())",
+        [spaceId, ids.a],
+      ),
+    );
+    record("client cannot pre-fill read receipts", fakeReceipt);
+
+    // ------------------------------------------------------------------
+    // Concurrent joins: exactly one winner, never three members
+    // ------------------------------------------------------------------
+    const d = await connectAs(ids.d);
+    const dSpace = await d.query("select * from public.create_space()");
+    const raceCode = dSpace.rows[0].invite_code;
+    const raceSpace = dSpace.rows[0].space_id;
+
+    const e = await connectAs(ids.e);
+    const f = await connectAs(ids.f);
+    const g = await connectAs(ids.g);
+
+    const attempts = await Promise.allSettled([
+      e.query("select public.join_space($1) as result", [raceCode]),
+      f.query("select public.join_space($1) as result", [raceCode]),
+      g.query("select public.join_space($1) as result", [raceCode]),
+    ]);
+    const successes = attempts.filter(
+      (attempt) => attempt.status === "fulfilled" && attempt.value.rows[0].result?.ok === true,
+    ).length;
+    const failures = attempts
+      .filter((attempt) => attempt.status === "fulfilled" && attempt.value.rows[0].result?.ok === false)
+      .map((attempt) => String(attempt.value.rows[0].result.error));
+
+    record("concurrent joins: exactly one succeeds", successes === 1, `successes=${successes}`);
+    record(
+      "concurrent joins: losers fail cleanly",
+      failures.length === 2 && failures.every((message) => /CODE_ALREADY_USED|SPACE_FULL/.test(message)),
+      failures.join(" | "),
+    );
+
+    const raceMembers = await admin.query("select count(*)::int as c from public.space_members where space_id = $1", [raceSpace]);
+    const raceCount = await admin.query("select member_count from public.spaces where id = $1", [raceSpace]);
+    record("concurrent joins: space holds exactly two members", raceMembers.rows[0].c === 2 && raceCount.rows[0].member_count === 2);
+
+    // Invite rate limiting (backend enforced).
+    const attemptUser = await connectAs(ids.a);
+    let rateLimited = false;
+    for (let i = 0; i < 12; i += 1) {
+      const message = await attemptUser
+        .query("select public.join_space($1)", ["AAAAA-BBBBB-CCCCC"])
+        .then(() => "")
+        .catch((error) => String(error.message));
+      if (message.includes("TOO_MANY_ATTEMPTS")) {
+        rateLimited = true;
+        break;
+      }
+    }
+    record("invite guessing is rate limited server side", rateLimited);
+
+    // ------------------------------------------------------------------
+    // Realtime channel authorization
+    // ------------------------------------------------------------------
+    await a.query("select set_config('duoland.realtime_topic', $1, false)", [`space:${spaceId}`]);
+    const memberPresence = await a
+      .query("insert into realtime.messages (topic, extension, event, payload) values ($1, 'presence', 'sync', '{}'::jsonb)", [
+        `space:${spaceId}`,
+      ])
+      .then(() => true)
+      .catch(() => false);
+    record("member may publish presence on their space channel", memberPresence);
+
+    await c.query("select set_config('duoland.realtime_topic', $1, false)", [`space:${spaceId}`]);
+    const outsiderPresence = await c
+      .query("insert into realtime.messages (topic, extension, event, payload) values ($1, 'presence', 'sync', '{}'::jsonb)", [
+        `space:${spaceId}`,
+      ])
+      .then(() => true)
+      .catch(() => false);
+    record("outsider may not publish on the space channel", !outsiderPresence);
+
+    // ------------------------------------------------------------------
+    // Storage policies
+    // ------------------------------------------------------------------
+    await a.query("select set_config('duoland.realtime_topic', '', false)");
+    const ownAvatar = await a
+      .query("insert into storage.objects (bucket_id, name) values ('avatars', $1)", [`${ids.a}/avatar.png`])
+      .then(() => true)
+      .catch(() => false);
+    record("user may upload into their own avatar folder", ownAvatar);
+
+    const foreignAvatar = await a
+      .query("insert into storage.objects (bucket_id, name) values ('avatars', $1)", [`${ids.b}/avatar.png`])
+      .then(() => true)
+      .catch(() => false);
+    record("user may not upload into a foreign avatar folder", !foreignAvatar);
+
+    await a.end();
+    await b.end();
+    await c.end();
+    await d.end();
+    await e.end();
+    await f.end();
+    await g.end();
+    await attemptUser.end();
+
+    const failed = results.filter((result) => !result.ok);
+    console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+    if (failed.length > 0) process.exitCode = 1;
+  } finally {
+    await admin.end();
+    await pg.stop();
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

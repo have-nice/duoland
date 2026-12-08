@@ -1,0 +1,192 @@
+@import "tailwindcss";
+
+@theme {
+  --color-void: #05030d;
+  --color-abyss: #0a0717;
+  --color-panel: #120c24;
+  --color-line: #2a1f4d;
+  --color-mist: #a99ecb;
+  --color-aurora: #a78bfa;
+  --color-plum: #6d28d9;
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+html {
+  color-scheme: dark;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  min-height: 100dvh;
+  background-color: var(--color-void);
+  background-image:
+    radial-gradient(950px 620px at 12% -8%, rgba(109, 40, 217, 0.34), transparent 62%),
+    radial-gradient(760px 520px at 92% 4%, rgba(56, 189, 248, 0.12), transparent 60%),
+    radial-gradient(900px 700px at 50% 108%, rgba(167, 139, 250, 0.16), transparent 65%);
+  background-attachment: fixed;
+  color: #ece7ff;
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: rgba(167, 139, 250, 0.35);
+}
+
+/* Surfaces ---------------------------------------------------------------- */
+.glass {
+  background: linear-gradient(158deg, rgba(28, 20, 52, 0.78), rgba(9, 6, 20, 0.82));
+  border: 1px solid rgba(167, 139, 250, 0.14);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+.glass-soft {
+  background: linear-gradient(158deg, rgba(30, 22, 56, 0.55), rgba(10, 7, 22, 0.6));
+  border: 1px solid rgba(167, 139, 250, 0.1);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.halo {
+  box-shadow:
+    0 0 0 1px rgba(167, 139, 250, 0.16),
+    0 30px 70px -34px rgba(109, 40, 217, 0.75);
+}
+
+.text-gradient {
+  background: linear-gradient(104deg, #f2eaff 4%, #c4b5fd 42%, #7dd3fc 96%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.divider {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(167, 139, 250, 0.28), transparent);
+}
+
+/* Entry animations -------------------------------------------------------
+   Content must be visible even before/without hydration, so entry effects use
+   CSS (which runs without JavaScript) rather than an animation library. */
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-enter {
+  animation: page-enter 0.3s ease-out both;
+}
+
+@keyframes bubble-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.995);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.bubble-enter {
+  animation: bubble-enter 0.22s ease-out both;
+}
+
+/* Ambient motion ---------------------------------------------------------- */
+@keyframes drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translate3d(2%, -3%, 0) scale(1.08);
+    opacity: 0.85;
+  }
+}
+
+.aurora {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(70px);
+  pointer-events: none;
+  animation: drift 18s ease-in-out infinite;
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(74, 222, 128, 0);
+  }
+}
+
+.presence-dot {
+  animation: pulse-dot 2.4s ease-out infinite;
+}
+
+@keyframes typing-bounce {
+  0%,
+  80%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  40% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+.typing-dot {
+  animation: typing-bounce 1.15s infinite ease-in-out;
+}
+
+/* Scrollbars -------------------------------------------------------------- */
+.scrollbar-slim {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(167, 139, 250, 0.35) transparent;
+}
+
+.scrollbar-slim::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.scrollbar-slim::-webkit-scrollbar-thumb {
+  background: rgba(167, 139, 250, 0.3);
+  border-radius: 9999px;
+}
+
+.scrollbar-slim::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Focus ------------------------------------------------------------------- */
+:focus-visible {
+  outline: 2px solid rgba(167, 139, 250, 0.7);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora,
+  .presence-dot,
+  .typing-dot,
+  .page-enter,
+  .bubble-enter {
+    animation: none;
+  }
+}
