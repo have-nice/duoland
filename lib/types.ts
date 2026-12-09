@@ -30,12 +30,20 @@ export type Invitation = {
   used_by: string | null;
 };
 
+export type MessageKind = "text" | "image";
+
 export type ChatMessage = {
   id: string;
   seq: number;
   space_id: string;
   sender_id: string;
   body: string;
+  kind: MessageKind;
+  /** Object path inside the private `chat-images` bucket (image messages). */
+  storage_path: string | null;
+  attachment_name: string | null;
+  attachment_mime: string | null;
+  attachment_bytes: number | null;
   created_at: string;
   delivered_at: string | null;
   read_at: string | null;

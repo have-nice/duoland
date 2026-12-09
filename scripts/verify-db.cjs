@@ -305,13 +305,13 @@ async function main() {
     // ------------------------------------------------------------------
     const empty = await expectError(
       a.query("insert into public.messages (space_id, sender_id, body) values ($1, $2, '   ')", [spaceId, ids.a]),
-      "messages_body_",
+      "messages_shape",
     );
     record("whitespace-only message is rejected by the database", empty);
 
     const tooLong = await expectError(
       a.query("insert into public.messages (space_id, sender_id, body) values ($1, $2, $3)", [spaceId, ids.a, "x".repeat(4001)]),
-      "messages_body_length",
+      "messages_shape",
     );
     record("over-long message is rejected by the database", tooLong);
 
@@ -409,6 +409,102 @@ async function main() {
       .then(() => true)
       .catch(() => false);
     record("user may not upload into a foreign avatar folder", !foreignAvatar);
+
+    // ------------------------------------------------------------------
+    // Milestone 2: image messages, unread state, chat-images bucket
+    // ------------------------------------------------------------------
+    const imageId = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+    const imagePath = `${spaceId}/${imageId}/photo.png`;
+    const imageInsert = await a
+      .query(
+        `insert into public.messages
+           (id, space_id, sender_id, body, kind, storage_path, attachment_name, attachment_mime, attachment_bytes)
+         values ($1, $2, $3, '', 'image', $4, 'photo.png', 'image/png', 2048)
+         returning id`,
+        [imageId, spaceId, ids.a, imagePath],
+      )
+      .then((result) => result.rows[0]?.id)
+      .catch(() => null);
+    record("member can send an image message", imageInsert === imageId);
+
+    const wrongIdPath = await expectError(
+      a.query(
+        `insert into public.messages
+           (id, space_id, sender_id, body, kind, storage_path, attachment_name, attachment_mime, attachment_bytes)
+         values (gen_random_uuid(), $1, $2, '', 'image', $3, 'x.png', 'image/png', 10)`,
+        [spaceId, ids.a, `${spaceId}/bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb/x.png`],
+      ),
+      "messages_shape",
+    );
+    record("image path must belong to its own message id", wrongIdPath);
+
+    const badMime = await expectError(
+      a.query(
+        `insert into public.messages
+           (id, space_id, sender_id, body, kind, storage_path, attachment_name, attachment_mime, attachment_bytes)
+         values (gen_random_uuid(), $1, $2, '', 'image', $3, 'x.svg', 'image/svg+xml', 10)`,
+        [spaceId, ids.a, `${spaceId}/cccccccc-3333-4333-8333-cccccccccccc/x.svg`],
+      ),
+      "messages_shape",
+    );
+    record("image message rejects a non-allowed mime type", badMime);
+
+    const textWithPath = await expectError(
+      a.query(
+        `insert into public.messages (space_id, sender_id, body, kind, storage_path)
+         values ($1, $2, 'text with path', 'text', $3)`,
+        [spaceId, ids.a, imagePath],
+      ),
+      "messages_shape",
+    );
+    record("text message cannot carry an attachment path", textWithPath);
+
+    const unreadB = await b.query("select public.unread_count() as n");
+    record("unread_count counts only the partner's unread messages", unreadB.rows[0].n === 1, `n=${unreadB.rows[0].n}`);
+
+    const unreadA = await a.query("select public.unread_count() as n");
+    record("unread_count never counts your own messages", unreadA.rows[0].n === 0);
+
+    await b.query("select public.mark_messages_read($1)", [spaceId]);
+    const unreadAfter = await b.query("select public.unread_count() as n");
+    record("opening the conversation clears the unread count", unreadAfter.rows[0].n === 0);
+
+    const bucket = await admin.query(
+      "select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'chat-images'",
+    );
+    record(
+      "chat-images bucket is private with a 10 MB limit and 4 image types",
+      bucket.rows[0]?.public === false &&
+        Number(bucket.rows[0]?.file_size_limit) === 10485760 &&
+        bucket.rows[0]?.allowed_mime_types?.length === 4,
+    );
+
+    const ownImage = await a
+      .query("insert into storage.objects (bucket_id, name) values ('chat-images', $1)", [imagePath])
+      .then(() => true)
+      .catch(() => false);
+    record("member may upload an image into their space folder", ownImage);
+
+    const foreignImage = await c
+      .query("insert into storage.objects (bucket_id, name) values ('chat-images', $1)", [imagePath])
+      .then(() => true)
+      .catch(() => false);
+    record("outsider may not upload into the space folder", !foreignImage);
+
+    const partnerImageRead = await b.query(
+      "select id from storage.objects where bucket_id = 'chat-images' and name = $1",
+      [imagePath],
+    );
+    record("partner can read the space's images", partnerImageRead.rows.length === 1);
+
+    const outsiderImageRead = await c.query(
+      "select id from storage.objects where bucket_id = 'chat-images' and name = $1",
+      [imagePath],
+    );
+    record("outsider cannot read the space's images", outsiderImageRead.rows.length === 0);
+
+    const outsiderDelete = await c.query("delete from storage.objects where name = $1", [imagePath]);
+    record("outsider cannot delete the space's images", outsiderDelete.rowCount === 0);
 
     await a.end();
     await b.end();

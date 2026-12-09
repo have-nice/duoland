@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { logoutAction } from "@/app/(auth)/actions";
+import { NotificationSettings } from "@/components/profile/notification-settings";
 import { ProfileForm } from "@/components/profile/profile-form";
 import { Avatar } from "@/components/ui/avatar";
 import { buttonClasses } from "@/components/ui/button";
@@ -69,6 +70,8 @@ export default async function ProfilePage() {
               </Link>
             ) : null}
           </section>
+
+          <NotificationSettings />
 
           <section className="glass rounded-3xl p-6">
             <h2 className="text-sm font-semibold tracking-[0.18em] text-violet-100/80 uppercase">

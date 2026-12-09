@@ -1,8 +1,8 @@
 # DUOLAND
 
 A private digital world built for **exactly two people**. This repository contains
-**Milestone 1 only**: authentication, the two-person connection system, and a real-time
-private chat.
+**Milestones 1 and 2**: authentication, the two-person connection system, a real-time
+private chat with private image sharing, emoji, and unread / browser notifications.
 
 ---
 
@@ -13,12 +13,16 @@ private chat.
 | Auth | Email + password sign up, sign in, sign out, password reset, persistent sessions (cookie based), server-side protected routes |
 | Profile | Username (case-insensitive unique), profile picture (private storage bucket, signed URLs) |
 | Connection | Create a space → single-use invite code + invite link → second member joins → sealed. Impossible to add a third member, enforced in Postgres |
-| Chat | Real-time text messages, timestamps, sender identity, stored history, delivered/read receipts, online presence, typing indicators, emoji, "load earlier messages" |
+| Chat | Real-time text messages, timestamps, sender identity, stored history, delivered/read receipts, online presence, typing indicators, "load earlier messages" |
+| Images (M2) | Private `chat-images` bucket, JPG/PNG/WebP/GIF up to 10 MB, picker + drag-and-drop + paste, preview before send, real upload progress, cancel, in-bubble rendering, full-screen viewer, download, signed URLs only |
+| Emoji (M2) | Category picker with search and recently used, inserted into normal messages, no dependency |
+| Notifications (M2) | Unread count badge in the nav and tab title, live via Realtime, cleared when the conversation opens, optional browser notification for background tabs (permission asked only from Settings) |
 | Screens | Landing, Login, Register, Forgot/Reset password, Initial setup (identity → create/join), Dashboard, Private chat, Profile/Settings, invite link landing |
 | Placeholders | **Our Room**, **Our Pet**, **Memories** — navigable, clearly marked "coming soon", deliberately without any fake functionality |
 
-Not included on purpose: voice/video/media messages, message editing/deletion,
-notifications, leaving/rotating a space, games, rooms or pets.
+Not included on purpose: voice/video, message editing/deletion, leaving a space, games,
+rooms or pets. There is no push service: browser notifications only arrive while a DUOLAND
+tab is open (see section 11).
 
 ---
 
@@ -69,6 +73,8 @@ The schema lives in `supabase/migrations/` and must be applied **in filename ord
 1. `..._duoland_core.sql` — tables, constraints, triggers, RLS, RPCs, realtime publication
 2. `..._duoland_storage.sql` — private `avatars` bucket + storage policies
 3. `..._duoland_realtime.sql` — Realtime authorisation for private `space:<uuid>` channels
+4. `..._duoland_media.sql` — image message columns, private `chat-images` bucket + policies,
+   unread counter, `inbox:<uuid>` Realtime authorisation
 
 **Option A — Supabase CLI (recommended)**
 
@@ -110,6 +116,12 @@ each object to `<user-uuid>/…`.
   and your one partner can see them.
 - If the bucket already existed, verify it is **private** and re-run the policy block.
 
+Migration 4 creates the **private** `chat-images` bucket: 10 MB limit and only
+`image/jpeg`, `image/png`, `image/webp`, `image/gif`. Object paths are
+`<space-uuid>/<message-uuid>/<file>`, and the policies only allow the two members of that
+space to read, upload or delete. The bucket is created by SQL, so no dashboard click is
+needed — but the migration must be applied before image sending works.
+
 ### 4.5 Realtime
 
 - `public.messages` is added to the `supabase_realtime` publication by migration 1.
@@ -126,6 +138,7 @@ each object to `<user-uuid>/…`.
 | `NEXT_PUBLIC_SUPABASE_URL` | yes | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | yes | Public anon key (RLS enforced) |
 | `NEXT_PUBLIC_SITE_URL` | no | Public origin for auth e-mail links (defaults to the request host) |
+| `NEXT_PUBLIC_MAX_IMAGE_MB` | no | Client-side image size limit in MB (default 10; keep it equal to the bucket limit) |
 
 ---
 
@@ -142,8 +155,10 @@ spaces ─ id, created_by, member_count (CHECK 0..2), created_at
    │
 invitations ─ one open invite per space, code (unique, 75-bit entropy), 14-day expiry
    │
-messages ─ id, seq (stable ordering), space_id, sender_id, body (1..4000), created_at,
-           delivered_at, read_at
+messages ─ id, seq (stable ordering), space_id, sender_id, body, created_at,
+           delivered_at, read_at,
+           kind ('text' | 'image'), storage_path, attachment_name,
+           attachment_mime, attachment_bytes
 invitation_attempts ─ backend rate-limit log (no client grants at all)
 ```
 
@@ -190,8 +205,14 @@ row survives and the limiter actually counts.
   sent by the *other* member.
 - **RLS helper functions** are `SECURITY DEFINER` with a pinned `search_path`, and execute is
   granted to `authenticated` only (policies evaluate them as the caller).
-- **Storage**: private bucket; object paths are `<user-uuid>/…`; read access is restricted to
-  the owner and their partner; uploads are restricted to your own folder.
+- **Storage**: private buckets; avatar paths are `<user-uuid>/…`, chat image paths are
+  `<space-uuid>/<message-uuid>/<file>`. Read access is restricted to the owner and their
+  partner (avatars) or to the two members of that space (chat images). Uploads are
+  restricted to your own folder / your own space. Chat images are never public: the UI
+  renders 15-minute signed URLs and re-signs on demand.
+- **Image messages**: the object path is bound to the row by a `CHECK` constraint
+  (`storage_path like space_id || '/' || id || '/%'`), so a forged insert cannot point at
+  another space's object. The bucket itself enforces the mime list and the 10 MB limit.
 - **Realtime**: private channels; the `realtime.messages` policies only authorise
   `space:<uuid>` topics for that space's two members, so an outsider cannot subscribe to
   someone else's presence or typing events.
@@ -220,9 +241,9 @@ components/
   ui/                button, field primitives, avatar
   auth/              auth forms
   setup/             create/join/invite panels
-  chat/              chat room, message bubbles
+  chat/              chat room, message bubbles, emoji picker, image bubble + viewer
   layout/            responsive app shell (desktop nav + mobile tab bar)
-  profile/           identity form
+  profile/           identity form, notification settings
 lib/
   supabase/          browser, server and session-refresh clients
   auth.ts            server auth + space context (members, partner, invite)
@@ -230,6 +251,7 @@ lib/
   validation.ts      Zod schemas + safe redirect helper
   types.ts           domain types mirroring the SQL schema
 store/chat.ts        Zustand store per conversation
+store/inbox.ts       unread count for the nav badge
 supabase/migrations/ schema, RLS, storage and realtime policies
 scripts/verify-db.cjs database verification harness
 proxy.ts             Next.js 16 request proxy (session refresh + route gate)
@@ -248,10 +270,12 @@ npm run verify:db
 
 This boots a throwaway PostgreSQL cluster, recreates the parts of the Supabase environment
 the migrations depend on (`auth.uid()`, `storage`, `realtime`), applies all migrations and
-runs 36 checks: signup trigger, space creation, second join, refusal of a third member,
+runs 49 checks: signup trigger, space creation, second join, refusal of a third member,
 one-space-per-user, RLS isolation between spaces, sender spoofing, receipts, message
 validation, **three simultaneous joins resolving to exactly one winner**, invite rate
-limiting, Realtime channel authorisation and storage folder isolation.
+limiting, Realtime channel authorisation, storage folder isolation, and the Milestone 2
+rules: image path binding, mime rejection, unread counting, bucket limits and
+`chat-images` read/write/delete isolation.
 
 It is a development-only tool: `pg` and `embedded-postgres` are intentionally not project
 dependencies.
@@ -271,6 +295,19 @@ Use two browsers (or one normal + one private window):
 7. Signed out, open `/dashboard` or `/chat` directly → redirected to `/login`.
 8. Password reset from `/forgot-password` → e-mail link → new password → signed in.
 9. Resize to mobile width: bottom tab bar, chat composer and bubbles remain usable.
+
+Milestone 2 additions:
+
+10. Attach a photo (button, drag-and-drop or paste) → preview appears → Send → progress bar
+    runs → the image renders in the bubble → click it for the viewer → Download saves it.
+11. Send a `.txt` file and an image over 10 MB: both are refused with a clear message.
+12. Open the emoji picker: search "heart", pick one, send. It appears in the message and in
+    the partner's window; the emoji is now in "Recent".
+13. With the partner's tab on `/dashboard`, send a message: the nav badge and the tab title
+    show the count. Open `/chat`: both clear.
+14. In Settings, turn on notifications (the browser asks once). Put the tab in the
+    background and send from the other account: a desktop notification appears; clicking
+    it focuses DUOLAND and opens the chat.
 
 ---
 
@@ -297,3 +334,82 @@ Use two browsers (or one normal + one private window):
 - **`invitation_attempts`** grows over time; a periodic cleanup job (e.g. delete rows older
   than 30 days) is advisable once live.
 - **Message retention**: messages are kept forever; there is no delete/edit UI by design.
+- **Browser notifications are page-scoped.** They are created with the `Notification` API
+  from an open DUOLAND tab, so they arrive only while the tab exists (visible or in the
+  background). There is no service worker and no push service, so nothing arrives when the
+  tab is closed. Adding that would need a service worker plus a push provider.
+- **Notification permission** is requested only when the switch in Settings is turned on.
+  After a decline the app never asks again; the switch explains that the browser blocked it.
+- **Image limits** are 10 MB and JPG/PNG/WebP/GIF. Both are enforced in the browser, in the
+  server action and by the bucket. Raising them means changing the bucket (migration) and
+  `NEXT_PUBLIC_MAX_IMAGE_MB` together.
+- **Unread state** is derived from `messages.read_at`; there is no separate notifications
+  table, so a notification can never be duplicated or orphaned.
+- **Orphan objects**: cancelling an upload removes the object; if a browser dies mid-upload
+  an unreferenced object can remain in `chat-images`. It is unreadable to anyone outside the
+  space and can be cleaned with a periodic job.
+
+---
+
+## 12. Milestone 2 completion report
+
+### What was added
+
+| Area | Change |
+| --- | --- |
+| Image messages | `messages.kind` (`text` / `image`) plus `storage_path`, `attachment_name`, `attachment_mime`, `attachment_bytes`. No bytes in the table. |
+| Private media | New private `chat-images` bucket (10 MB, JPG/PNG/WebP/GIF) with member-only read/upload/delete policies and paths `<space>/<message>/<file>`. |
+| Upload UX | Attach button, drag-and-drop on the conversation, paste from clipboard, preview with size, real progress bar, cancel, retry after an error, clear messages. |
+| Image rendering | In-bubble image with a loading skeleton, signed URLs (15 min), full-screen viewer, download, per-image retry. |
+| Emoji | Category picker (Love, Faces, Cute, Nature, Food, Symbols) with search and recently used, rendered in a portal so it is never clipped, no dependency. |
+| Unread | `unread_count()` SQL function, badge in the desktop nav and mobile tab bar, `(n)` in the tab title, live via a private `inbox:<space>` channel, cleared when the chat opens. |
+| Browser notifications | Settings switch, permission requested only on that click, one notification per message while the tab is hidden, click focuses the app and opens the chat. |
+| Database | Migration 4: columns, `messages_kind` / `messages_shape` constraints, unique `storage_path`, partial unread index, `unread_count()`, bucket + policies, `inbox:` Realtime policy. |
+
+### Files
+
+New: `supabase/migrations/20261209120000_duoland_media.sql`, `lib/images.ts`, `lib/upload.ts`,
+`lib/notifications.ts`, `lib/emoji.ts`, `lib/signed-images.ts`, `store/inbox.ts`,
+`components/chat/emoji-picker.tsx`, `components/chat/image-message.tsx`,
+`components/chat/image-viewer.tsx`, `components/notifications/inbox-listener.tsx`,
+`components/profile/notification-settings.tsx`.
+
+Changed: `app/chat/actions.ts` (image message action), `components/chat/chat-room.tsx`,
+`components/chat/message-bubble.tsx`, `components/layout/app-shell.tsx`,
+`app/(app)/layout.tsx`, `app/(app)/profile/page.tsx`, `lib/chat.ts`, `lib/types.ts`,
+`scripts/verify-db.cjs`, `.env.example`, this README.
+
+### Environment
+
+No new required variables. `NEXT_PUBLIC_MAX_IMAGE_MB` is optional (default 10) and must match
+the bucket limit. No service-role key is used anywhere.
+
+### Test results
+
+- `npm run verify:db`: **49/49** checks pass, including the new image-path, mime, unread and
+  `chat-images` isolation checks.
+- `npx tsc --noEmit`, `npx eslint`, `npm run build`: clean.
+- Live Supabase project, two real accounts plus a third outsider, all created and deleted
+  afterwards (0 users, 0 messages, 0 spaces, 0 objects left):
+  - text message A → B in realtime: pass
+  - image A → B: preview, progress bar, upload, bubble render (1440 px, 611,897 bytes), viewer,
+    download link with the file name: pass
+  - B fetches the signed URL: 200, `image/png`, 611,897 bytes: pass
+  - outsider C: image list 0 objects, signing refused, `messages` returns `[]`, direct object
+    GET denied, `/chat` redirects to `/setup`, used invite code refused: pass
+  - bad file type and 12 MB file refused with clear messages: pass
+  - upload cancel at 4 %: "Upload cancelled", no message row, preview kept: pass
+  - emoji search (16 results for "heart"), pick, send, visible to the partner: pass
+  - unread badge `1` and title `(1) Dashboard · DUOLAND`, cleared on opening the chat: pass
+  - notification created only while the tab is hidden, with the partner name and message text;
+    none while visible: pass (Notification API stubbed in the test browser)
+  - responsive check at 1280×820 and 390×844: screenshots in `artifacts/chat-*-m2.png`
+
+### Not verified / limits
+
+- The OS-level notification banner was not observed: the test browser stubs the
+  `Notification` API. The app-side path (permission, preference, hidden-tab check, one
+  notification per message, click handler) is verified.
+- Drag-and-drop and paste were implemented but only the file-input path was exercised in the
+  automated run.
+- No push when the tab is closed (see section 11).

@@ -5,8 +5,10 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { logoutAction } from "@/app/(auth)/actions";
+import { InboxListener } from "@/components/notifications/inbox-listener";
 import { Avatar } from "@/components/ui/avatar";
 import { cn } from "@/lib/cn";
+import { useInbox } from "@/store/inbox";
 
 type NavItem = {
   href: string;
@@ -65,14 +67,39 @@ function NavIcon({ children }: { children: ReactNode }) {
   );
 }
 
+function UnreadBadge({ className }: { className?: string }) {
+  const unread = useInbox((state) => state.unread);
+  if (unread <= 0) return null;
+
+  return (
+    <span
+      className={cn(
+        "grid min-w-[1.15rem] place-items-center rounded-full bg-fuchsia-500 px-1 text-[10px] leading-[1.15rem] font-semibold text-white",
+        className,
+      )}
+      aria-label={`${unread} unread ${unread === 1 ? "message" : "messages"}`}
+    >
+      {unread > 9 ? "9+" : unread}
+    </span>
+  );
+}
+
 export function AppShell({
   profile,
   email,
   children,
+  spaceId,
+  meId,
+  partnerName,
+  initialUnread,
 }: {
   profile: { username: string | null; avatarUrl: string | null };
   email: string | null;
   children: ReactNode;
+  spaceId: string | null;
+  meId: string;
+  partnerName: string | null;
+  initialUnread: number;
 }) {
   const pathname = usePathname();
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
@@ -80,6 +107,14 @@ export function AppShell({
 
   return (
     <div className="relative flex min-h-dvh flex-col overflow-hidden">
+      {spaceId ? (
+        <InboxListener
+          spaceId={spaceId}
+          meId={meId}
+          partnerName={partnerName}
+          initialUnread={initialUnread}
+        />
+      ) : null}
       <div className="aurora pointer-events-none -top-40 left-1/4 size-[520px] bg-violet-700/25" />
 
       <header className="relative z-20 border-b border-violet-300/10 bg-void/40 backdrop-blur-xl">
@@ -107,6 +142,7 @@ export function AppShell({
               >
                 <NavIcon>{item.icon}</NavIcon>
                 {item.label}
+                {item.href === "/chat" ? <UnreadBadge /> : null}
                 {item.soon ? (
                   <span className="rounded-full border border-violet-300/20 px-1.5 py-0.5 text-[9px] tracking-wide text-violet-200/50">
                     soon
@@ -159,6 +195,9 @@ export function AppShell({
             >
               <NavIcon>{item.icon}</NavIcon>
               <span>{item.short}</span>
+              {item.href === "/chat" ? (
+                <UnreadBadge className="absolute top-0.5 right-1.5 text-[9px]" />
+              ) : null}
               {item.soon ? (
                 <span className="absolute top-0.5 right-1.5 size-1 rounded-full bg-violet-300/40" />
               ) : isActive(item.href) ? (

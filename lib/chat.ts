@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChatMessage } from "@/lib/types";
 
 export const MESSAGE_COLUMNS =
-  "id, seq, space_id, sender_id, body, created_at, delivered_at, read_at";
+  "id, seq, space_id, sender_id, body, kind, storage_path, attachment_name, attachment_mime, attachment_bytes, created_at, delivered_at, read_at";
 
 /** Newest `limit` messages, returned oldest-first for rendering. */
 export async function fetchLatestMessages(
@@ -37,4 +37,20 @@ export async function fetchOlderMessages(
     .limit(limit);
 
   return ((data ?? []) as ChatMessage[]).slice().reverse();
+}
+
+/** Unread messages from the other member: never counts your own. */
+export async function fetchUnreadCount(
+  supabase: SupabaseClient,
+  spaceId: string,
+  userId: string,
+): Promise<number> {
+  const { count } = await supabase
+    .from("messages")
+    .select("id", { count: "exact", head: true })
+    .eq("space_id", spaceId)
+    .neq("sender_id", userId)
+    .is("read_at", null);
+
+  return count ?? 0;
 }
