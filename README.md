@@ -532,6 +532,13 @@ No service-role key was added anywhere.
 - Live database left empty afterwards: 0 users, 0 spaces, 0 messages, 0 notes, 0 room items,
   0 storage objects.
 
+### Deployed
+
+Pushed to `main` (feature commit `b1294a7`). Vercel built it and
+`https://duoland.vercel.app/room` was opened with two fresh live accounts: the room rendered
+with its 10 starting objects, the nav shows **Our Room** without the "soon" tag, and both
+accounts were deleted afterwards, leaving the live database empty.
+
 ### Not verified / limits
 
 - The two-account runs were scripted (Playwright) against the dev server on the live
