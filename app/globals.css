@@ -155,6 +155,128 @@ body {
   animation: typing-bounce 1.15s infinite ease-in-out;
 }
 
+/* Our Room ---------------------------------------------------------------- */
+:root {
+  --room-glow: rgba(167, 139, 250, 0.45);
+}
+
+@keyframes room-idle {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-0.6deg);
+  }
+  50% {
+    transform: translateY(-3px) rotate(0.6deg);
+  }
+}
+
+.room-idle {
+  animation: room-idle 3.8s ease-in-out infinite;
+  transform-origin: bottom center;
+}
+
+@keyframes room-flicker {
+  0%,
+  100% {
+    opacity: 0.9;
+  }
+  38% {
+    opacity: 0.62;
+  }
+  62% {
+    opacity: 1;
+  }
+}
+
+@keyframes room-twinkle {
+  0%,
+  100% {
+    opacity: 0.28;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.room-twinkle {
+  animation: room-twinkle 3.6s ease-in-out infinite;
+}
+
+@keyframes room-mote {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translate3d(22px, -130px, 0);
+    opacity: 0;
+  }
+}
+
+.room-mote {
+  animation-name: room-mote;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes room-bunting {
+  0%,
+  100% {
+    transform: rotate(-3deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+
+.room-bunting {
+  animation: room-bunting 3.2s ease-in-out infinite;
+}
+
+@keyframes room-sway {
+  0%,
+  100% {
+    transform: rotate(-2.5deg);
+  }
+  50% {
+    transform: rotate(2.5deg);
+  }
+}
+
+.room-sway {
+  transform-origin: top center;
+  animation: room-sway 6.5s ease-in-out infinite;
+}
+
+@keyframes room-note-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.room-note {
+  animation: room-note-in 0.28s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .room-idle,
+  .room-twinkle,
+  .room-mote,
+  .room-bunting,
+  .room-sway,
+  .room-note {
+    animation: none;
+  }
+}
+
 /* Scrollbars -------------------------------------------------------------- */
 .scrollbar-slim {
   scrollbar-width: thin;

@@ -1,8 +1,10 @@
 # DUOLAND
 
 A private digital world built for **exactly two people**. This repository contains
-**Milestones 1 and 2**: authentication, the two-person connection system, a real-time
-private chat with private image sharing, emoji, and unread / browser notifications.
+**Milestones 1, 2 and 3**: authentication, the two-person connection system, a real-time
+private chat with private image sharing, emoji, unread / browser notifications, and
+**Our Room** — one shared, live, customisable 2D room with furniture, sticky notes and
+both avatars present.
 
 ---
 
@@ -18,7 +20,8 @@ private chat with private image sharing, emoji, and unread / browser notificatio
 | Emoji (M2) | Category picker with search and recently used, inserted into normal messages, no dependency |
 | Notifications (M2) | Unread count badge in the nav and tab title, live via Realtime, cleared when the conversation opens, optional browser notification for background tabs (permission asked only from Settings) |
 | Screens | Landing, Login, Register, Forgot/Reset password, Initial setup (identity → create/join), Dashboard, Private chat, Profile/Settings, invite link landing |
-| Placeholders | **Our Room**, **Our Pet**, **Memories** — navigable, clearly marked "coming soon", deliberately without any fake functionality |
+| Room (M3) | One shared room per space: 5 wallpapers, 4 floors, 4 light themes, day/night, 5 decorations, 4 presets, 12 furniture pieces with place / drag / rotate / flip / remove, sticky notes with 4 colours, avatar presence and live position, lamp / screen / shelf / picture interactions |
+| Placeholders | **Our Pet**, **Memories** — navigable, clearly marked "coming soon", deliberately without any fake functionality |
 
 Not included on purpose: voice/video, message editing/deletion, leaving a space, games,
 rooms or pets. There is no push service: browser notifications only arrive while a DUOLAND
@@ -160,10 +163,20 @@ messages ─ id, seq (stable ordering), space_id, sender_id, body, created_at,
            kind ('text' | 'image'), storage_path, attachment_name,
            attachment_mime, attachment_bytes
 invitation_attempts ─ backend rate-limit log (no client grants at all)
+
+rooms ─ space_id PK (one room per space), wallpaper, floor, theme, time_of_day,
+        decor, updated_at, updated_by
+   │
+room_items ─ id, space_id, kind, variant, x/y (0..1), z, rotation (0/90/180/270),
+             flip, state ({on: true} for a lamp or a screen), created_by, timestamps
+   │
+room_notes ─ id, space_id, body (1..280), color, x/y (0..1), created_by, timestamps
 ```
 
 Indexes cover `space_members(space_id)`, `messages(space_id, seq desc)`,
-`messages(sender_id)`, `invitations(space_id)` and the unique constraints above.
+`messages(sender_id)`, `invitations(space_id)`, `room_items(space_id, y, x)`,
+`room_notes(space_id, created_at)` and the unique constraints above. Avatar positions are
+deliberately **not** stored: they are ephemeral Realtime broadcast payloads.
 
 ---
 
@@ -236,18 +249,21 @@ app/
   join/[code]/       invite-link landing (sign in / register / accept)
   setup/             identity step → create or join
   chat/actions.ts    send message, load older messages (membership-checked)
+  room/actions.ts    room config, furniture and note mutations (validated)
   globals.css        design tokens, glass surfaces, aurora animation
 components/
   ui/                button, field primitives, avatar
   auth/              auth forms
   setup/             create/join/invite panels
   chat/              chat room, message bubbles, emoji picker, image bubble + viewer
+  room/              room stage, SVG furniture art, customization panels, overlays
   layout/            responsive app shell (desktop nav + mobile tab bar)
   profile/           identity form, notification settings
 lib/
   supabase/          browser, server and session-refresh clients
   auth.ts            server auth + space context (members, partner, invite)
   chat.ts            message queries
+  room.ts            room catalogue, theme tokens, bounds, loader
   validation.ts      Zod schemas + safe redirect helper
   types.ts           domain types mirroring the SQL schema
 store/chat.ts        Zustand store per conversation
@@ -270,12 +286,14 @@ npm run verify:db
 
 This boots a throwaway PostgreSQL cluster, recreates the parts of the Supabase environment
 the migrations depend on (`auth.uid()`, `storage`, `realtime`), applies all migrations and
-runs 49 checks: signup trigger, space creation, second join, refusal of a third member,
+runs 74 checks: signup trigger, space creation, second join, refusal of a third member,
 one-space-per-user, RLS isolation between spaces, sender spoofing, receipts, message
 validation, **three simultaneous joins resolving to exactly one winner**, invite rate
-limiting, Realtime channel authorisation, storage folder isolation, and the Milestone 2
-rules: image path binding, mime rejection, unread counting, bucket limits and
-`chat-images` read/write/delete isolation.
+limiting, Realtime channel authorisation, storage folder isolation, the Milestone 2
+rules (image path binding, mime rejection, unread counting, bucket limits,
+`chat-images` read/write/delete isolation) and the Milestone 3 rules: one room per space,
+room-config isolation, coordinate and rotation CHECKs, catalogue CHECK, furniture and note
+isolation, lamp state shape, and note validation.
 
 It is a development-only tool: `pg` and `embedded-postgres` are intentionally not project
 dependencies.
@@ -308,6 +326,29 @@ Milestone 2 additions:
 14. In Settings, turn on notifications (the browser asks once). Put the tab in the
     background and send from the other account: a desktop notification appears; clicking
     it focuses DUOLAND and opens the chat.
+
+Milestone 3 additions:
+
+15. Both accounts open **Our Room**. Both see the same layout; the presence line names the
+    other person, and both avatars stand in the room.
+16. Press **Decorate** → **Look** → change wallpaper, floor, light, day/night, decoration,
+    and a preset. Each change appears in the other window without a refresh and says
+    "Saving…" then "Saved".
+17. **Furniture** → pick a piece → click the room to place it. Drag it; rotate and flip it;
+    then remove it. Each step is mirrored in the other window. Objects cannot leave the
+    room, and the placement cancels with **Cancel** or Escape.
+18. **Notes** → write a note, pick a colour, **Stick it**. Drag it in edit mode. Open it and
+    edit or remove it. The other member sees every change and cannot edit your note.
+19. Click the lamp (view mode) → it lights up for both. Click the computer → the screen
+    panel opens and the monitor turns on. Click the bookshelf, a picture, the bed and the
+    sofa for their small responses. Click the floor to walk your avatar; the other member
+    sees it move.
+20. Reload both windows: the room is exactly as you left it. Stop the network for a few
+    seconds and resume: the room resubscribes and refetches; the header returns to "In sync".
+21. Register a third account and try to open `/room`, read `rooms`/`room_items`/`room_notes`
+    or write to them → redirected to `/setup`, empty results, denied writes.
+22. Resize to 390 px: the room scales, the tools become a scrollable panel under the canvas,
+    the modal sheets sit above the tab bar, and nothing scrolls sideways.
 
 ---
 
@@ -348,6 +389,19 @@ Milestone 2 additions:
 - **Orphan objects**: cancelling an upload removes the object; if a browser dies mid-upload
   an unreferenced object can remain in `chat-images`. It is unreadable to anyone outside the
   space and can be cleaned with a periodic job.
+- **Our Room is 2D with CSS and SVG art.** There is no 3D engine, no image assets and no
+  gameplay: it is a room to decorate and look at.
+- **Avatar positions are ephemeral** (Realtime broadcast). They are not written to Postgres,
+  so they never cost a row write and reset when a page reloads — by design.
+- **Simultaneous edits**: every write is per object and per field (a move sends only `x`/`y`,
+  a lamp toggle only `state`), so one person can never revert another person's newer change
+  to a different field. Two people dragging the same object resolve as last-write-wins for
+  that one object, which is the documented compromise.
+- **The room has no undo and no per-object ownership** except notes: any member may move or
+  remove furniture, notes can only be edited by their creator in the UI (the database allows
+  either member, because the room belongs to both).
+- **`rooms` is created on first visit** by whichever member opens `/room` first; the starter
+  layout is seeded with that insert.
 
 ---
 
@@ -413,3 +467,78 @@ the bucket limit. No service-role key is used anywhere.
 - Drag-and-drop and paste were implemented but only the file-input path was exercised in the
   automated run.
 - No push when the tab is closed (see section 11).
+
+---
+
+## 13. Milestone 3 completion report — "Our Room"
+
+### What was added
+
+| Area | Change |
+| --- | --- |
+| Shared room | One row per space in `rooms` (`space_id` is the primary key). Both members always land in the same room, seeded with a small starting layout on first visit. |
+| Look | 5 wallpapers, 4 floors, 4 light themes, day/night atmosphere, 5 decorations and 4 presets ("Midnight Cocoon", "Golden Hour", "Quiet Garden", "Rosewater"). Wall, floor and light are CSS gradients; decoration and furniture are inline SVG. No image assets, nothing to lazy-load. |
+| Furniture | 12 objects (bed, sofa, chair, table, desk, bookshelf, lamp, plant, rug, wall art, picture, computer), each with a variant. Place, drag, rotate (where sensible), flip and remove. Objects are clamped to their zone on the client and again in the server action, and the database holds the CHECK constraints. |
+| Placement | Normalised coordinates (`x`, `y` in 0..1, `z` for layering) so a phone and a laptop show the same layout. One anchor per group (floor / wall / rug) and a depth scale so nearer pieces are larger. |
+| Synchronisation | Realtime Postgres Changes on `rooms`, `room_items` and `room_notes` (RLS filters every payload). Writes are per object and per field. Save state chip ("Saving…", "Saved", "Not saved"), error banner with **Retry** that repeats the failed change, refetch after a reconnect, no polling. |
+| Sticky notes | Create, read, edit, delete; 4 colours; positioned in the room; drag to move; author and date shown; only the creator can edit or remove one in the UI. |
+| Presence | The `space:<id>` channel from M1/M2 is reused: presence for online state and a `broadcast` for avatar position. Each avatar has a name tag, an online dot and a slow idle animation. |
+| Interaction | Lamp on/off (persisted in `room_items.state`), computer screen panel with live room stats (persisted on/off), bookshelf panel, picture viewer, small heart/zzz animation on bed and sofa, and click-to-walk avatars. |
+| UI | **Our Room** is now functional in the nav and on the dashboard. View mode hides all tools; edit mode is a single panel with Furniture / Look / Notes tabs plus a selection toolbar. |
+| Database | Migration 5: `rooms`, `room_items`, `room_notes`, `updated_at` triggers, full RLS (member-only), column-level grants, CHECK constraints for every coordinate, rotation, kind, colour, state shape and note length, indexes and Realtime publication with `replica identity full`. |
+
+### Files
+
+New: `supabase/migrations/20261209150000_duoland_room.sql`, `lib/room.ts`,
+`app/room/actions.ts`, `components/room/room-experience.tsx`,
+`components/room/room-stage.tsx`, `components/room/furniture-art.tsx`,
+`components/room/room-panels.tsx`, `components/room/room-overlays.tsx`,
+`scripts/apply-migration.cjs`.
+
+Changed: `app/(app)/room/page.tsx`, `app/(app)/dashboard/page.tsx`,
+`components/layout/app-shell.tsx`, `lib/types.ts`, `app/globals.css`,
+`scripts/verify-db.cjs`, this README. Screenshots: `artifacts/room-desktop-m3.png`,
+`artifacts/room-mobile-m3.png`.
+
+### Environment
+
+No new variables and no new dependencies. The two existing Supabase values are enough.
+No service-role key was added anywhere.
+
+### Test results
+
+- `npm run verify:db`: **74/74** checks pass (49 from M1/M2 + 25 new room checks, all against
+  a real PostgreSQL cluster with the Supabase stubs).
+- `npx tsc --noEmit`, `npx eslint .`, `npm run build`: clean.
+- Live Supabase project, two real accounts (`m3a_moon`, `m3b_harbor`) plus a third outsider,
+  all deleted afterwards:
+  - same room for both, both avatars visible, presence line names the other person: pass
+  - changing wallpaper (Aurora → Starry) and light on A appeared in B's window without a
+    refresh: pass
+  - dragging the bookshelf on A moved it in B's window (`53.03 %, 44 %`) and stayed after a
+    reload of both windows: pass
+  - adding a plant, removing it again: pass; the room returned to 10 pieces
+  - sticky note created by A appeared on B instantly with `@m3a_moon`; B created, edited and
+    deleted a note, and could open A's note read-only: pass
+  - lamp toggle: B and A saw the light, and the state survived a reload (stored in
+    `room_items.state`): pass
+  - computer screen, bookshelf and picture panels opened from the room: pass
+  - avatar walk broadcast: A moved to `85.9 % / 89.8 %`, B saw the name tag move: pass
+  - chat still works after M3 (message sent and rendered): pass
+  - outsider: `rooms`, `room_items`, `room_notes` all return `[]`; update/delete affect 0
+    rows; inserts are refused by RLS; the room and its 10 objects were unchanged after the
+    attempts: pass (14/14 database-level checks)
+  - responsive check at 1280×900 and 390×844, no horizontal overflow: pass
+- Live database left empty afterwards: 0 users, 0 spaces, 0 messages, 0 notes, 0 room items,
+  0 storage objects.
+
+### Not verified / limits
+
+- The two-account runs were scripted (Playwright) against the dev server on the live
+  Supabase project. A human "two hands at once" session was not performed; simultaneity was
+  tested by opening both windows at the same time and acting from one.
+- Reconnect behaviour was verified by design (subscribe callback refetches on reconnect) but
+  a real network drop was not simulated in the automated run.
+- Rotation was verified for wall art and furniture in the UI; a rotated rug keeps its
+  ellipse shadow direction, which is cosmetic only.
+- Browser zoom and very small phones (< 360 px) were not checked.

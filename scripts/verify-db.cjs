@@ -506,6 +506,137 @@ async function main() {
     const outsiderDelete = await c.query("delete from storage.objects where name = $1", [imagePath]);
     record("outsider cannot delete the space's images", outsiderDelete.rowCount === 0);
 
+    // ------------------------------------------------------------------
+    // Milestone 3: Our Room — config, furniture, notes, isolation
+    // ------------------------------------------------------------------
+    const roomInsert = await a.query(
+      "insert into public.rooms (space_id, updated_by) values ($1, $2) returning wallpaper, floor, theme, time_of_day, decor",
+      [spaceId, ids.a],
+    );
+    record("a member can open the room with defaults", roomInsert.rows[0]?.wallpaper === "aurora" && roomInsert.rows[0]?.theme === "violet");
+
+    const duplicateRoom = await expectError(
+      a.query("insert into public.rooms (space_id, updated_by) values ($1, $2)", [spaceId, ids.a]),
+      "duplicate key",
+    );
+    record("one room per space is enforced", duplicateRoom);
+
+    const outsiderRoomRead = await c.query("select space_id from public.rooms where space_id = $1", [spaceId]);
+    record("outsider cannot read the room", outsiderRoomRead.rows.length === 0);
+
+    const outsiderRoomWrite = await c.query("update public.rooms set wallpaper = 'blush' where space_id = $1", [spaceId]);
+    record("outsider cannot change the room", outsiderRoomWrite.rowCount === 0);
+
+    const spoofRoomWrite = await expectError(
+      b.query("update public.rooms set wallpaper = 'linen', updated_by = $2 where space_id = $1", [spaceId, ids.a]),
+      "row-level security",
+    );
+    record("a member cannot update the room as the other member", spoofRoomWrite);
+
+    const partnerTheme = await b.query(
+      "update public.rooms set theme = 'amber', updated_by = $2 where space_id = $1 returning theme",
+      [spaceId, ids.b],
+    );
+    record("partner can change the same room", partnerTheme.rows[0]?.theme === "amber");
+
+    const placed = await a.query(
+      "insert into public.room_items (space_id, kind, x, y, rotation, created_by) values ($1, 'sofa', 0.5, 0.6, 0, $2) returning id",
+      [spaceId, ids.a],
+    );
+    const itemId = placed.rows[0]?.id;
+    record("a member can place furniture", Boolean(itemId));
+
+    const badCoords = await expectError(
+      a.query("insert into public.room_items (space_id, kind, x, y, created_by) values ($1, 'chair', 1.4, 0.5, $2)", [spaceId, ids.a]),
+      "room_items_x_check",
+    );
+    record("coordinates outside the room are rejected", badCoords);
+
+    const badRotation = await expectError(
+      a.query("insert into public.room_items (space_id, kind, x, y, rotation, created_by) values ($1, 'chair', 0.4, 0.5, 45, $2)", [spaceId, ids.a]),
+      "room_items_rotation_check",
+    );
+    record("unsupported rotations are rejected", badRotation);
+
+    const badKind = await expectError(
+      a.query("insert into public.room_items (space_id, kind, x, y, created_by) values ($1, 'piano', 0.4, 0.5, $2)", [spaceId, ids.a]),
+      "room_items_kind_check",
+    );
+    record("objects outside the catalogue are rejected", badKind);
+
+    const outsiderAdd = await expectError(
+      c.query("insert into public.room_items (space_id, kind, x, y, created_by) values ($1, 'chair', 0.4, 0.5, $2)", [spaceId, ids.c]),
+      "row-level security",
+    );
+    record("outsider cannot add furniture", outsiderAdd);
+
+    const spoofItem = await expectError(
+      b.query("insert into public.room_items (space_id, kind, x, y, created_by) values ($1, 'chair', 0.4, 0.5, $2)", [spaceId, ids.a]),
+      "row-level security",
+    );
+    record("a member cannot place furniture as the other member", spoofItem);
+
+    const outsiderMove = await c.query("update public.room_items set x = 0.2 where id = $1", [itemId]);
+    record("outsider cannot move furniture", outsiderMove.rowCount === 0);
+
+    const outsiderItemDelete = await c.query("delete from public.room_items where id = $1", [itemId]);
+    record("outsider cannot remove furniture", outsiderItemDelete.rowCount === 0);
+
+    const partnerMove = await b.query("update public.room_items set x = 0.62, y = 0.55 where id = $1 returning x, y", [itemId]);
+    record(
+      "partner can move the same object",
+      Math.abs(partnerMove.rows[0].x - 0.62) < 0.0001 && Math.abs(partnerMove.rows[0].y - 0.55) < 0.0001,
+    );
+
+    const lampState = await a.query(
+      "insert into public.room_items (space_id, kind, x, y, state, created_by) values ($1, 'lamp', 0.8, 0.5, '{\"on\": true}', $2) returning state",
+      [spaceId, ids.a],
+    );
+    record("lamp state is stored with the object", lampState.rows[0]?.state?.on === true);
+
+    const badState = await expectError(
+      a.query("insert into public.room_items (space_id, kind, x, y, state, created_by) values ($1, 'lamp', 0.8, 0.5, '[]', $2)", [spaceId, ids.a]),
+      "room_items_state_check",
+    );
+    record("object state must be an object", badState);
+
+    const note = await a.query(
+      "insert into public.room_notes (space_id, body, color, x, y, created_by) values ($1, 'tea at nine', 'rose', 0.3, 0.4, $2) returning id",
+      [spaceId, ids.a],
+    );
+    const noteId = note.rows[0]?.id;
+    record("a member can pin a note", Boolean(noteId));
+
+    const emptyNote = await expectError(
+      a.query("insert into public.room_notes (space_id, body, x, y, created_by) values ($1, '   ', 0.3, 0.4, $2)", [spaceId, ids.a]),
+      "room_notes_body_check",
+    );
+    record("an empty note is rejected", emptyNote);
+
+    const badNoteColor = await expectError(
+      a.query("insert into public.room_notes (space_id, body, color, x, y, created_by) values ($1, 'hi', 'neon', 0.3, 0.4, $2)", [spaceId, ids.a]),
+      "room_notes_color_check",
+    );
+    record("unknown note colours are rejected", badNoteColor);
+
+    const outsiderNotes = await c.query("select id from public.room_notes where space_id = $1", [spaceId]);
+    record("outsider cannot read sticky notes", outsiderNotes.rows.length === 0);
+
+    const outsiderNoteWrite = await c.query("update public.room_notes set body = 'pwned' where id = $1", [noteId]);
+    record("outsider cannot edit sticky notes", outsiderNoteWrite.rowCount === 0);
+
+    const outsiderNoteAdd = await expectError(
+      c.query("insert into public.room_notes (space_id, body, x, y, created_by) values ($1, 'intrusion', 0.5, 0.5, $2)", [spaceId, ids.c]),
+      "row-level security",
+    );
+    record("outsider cannot pin a note", outsiderNoteAdd);
+
+    const partnerNoteEdit = await b.query("update public.room_notes set body = 'tea at ten' where id = $1 returning body", [noteId]);
+    record("partner can edit a note", partnerNoteEdit.rows[0]?.body === "tea at ten");
+
+    const partnerNoteDelete = await b.query("delete from public.room_notes where id = $1", [noteId]);
+    record("partner can remove a note", partnerNoteDelete.rowCount === 1);
+
     await a.end();
     await b.end();
     await c.end();

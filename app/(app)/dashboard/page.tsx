@@ -22,8 +22,8 @@ const DESTINATIONS = [
   {
     href: "/room",
     title: "Our Room",
-    description: "A space you decorate together.",
-    state: "soon",
+    description: "A shared room you decorate together, live.",
+    state: "open",
   },
   {
     href: "/pet",

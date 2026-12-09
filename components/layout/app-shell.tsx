@@ -31,7 +31,6 @@ const NAV: NavItem[] = [
     href: "/room",
     label: "Our Room",
     short: "Room",
-    soon: true,
     icon: <path d="M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5" />,
   },
   {
