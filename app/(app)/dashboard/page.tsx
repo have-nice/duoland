@@ -16,7 +16,7 @@ const DESTINATIONS = [
   {
     href: "/chat",
     title: "Private Chat",
-    description: "Words only, sealed between the two of you.",
+    description: "Words and photos, sealed between the two of you.",
     state: "open",
   },
   {
