@@ -11,6 +11,23 @@
 import { createClient } from "@/lib/supabase/client";
 
 import type { Facing } from "./room-v2-characters";
+import type { NoteColour, NoteFace } from "./room-v2-notes";
+import type { SharedState } from "./room-v2-shared";
+
+/** A note as it travels between the two browsers. */
+export type NoteBroadcast = {
+  action: "upsert" | "delete";
+  id: string;
+  authorName?: string;
+  body?: string;
+  colour?: NoteColour;
+  face?: NoteFace;
+  cellX?: number;
+  cellY?: number;
+  revision?: number;
+  createdAt?: string;
+  updatedAt?: string;
+};
 
 export type PartnerSnapshot = {
   userId: string;
@@ -33,6 +50,10 @@ type Options = {
   /** Called when the socket comes back, so the last stored place can be read. */
   onResync: () => void;
   onStatus: (status: LiveStatus) => void;
+  /** A note was written or deleted by the other person. */
+  onNote: (message: NoteBroadcast) => void;
+  /** The room's shared switches changed in the other browser. */
+  onShared: (state: SharedState) => void;
 };
 
 const RETRY_MS = 4000;
@@ -66,6 +87,18 @@ export class RoomV2Live {
         broadcast: { self: false },
         presence: { key: this.options.userId },
       },
+    });
+
+    channel.on("broadcast", { event: "note" }, (message) => {
+      const payload = message.payload as NoteBroadcast | null;
+      if (!payload || !payload.id) return;
+      this.options.onNote(payload);
+    });
+
+    channel.on("broadcast", { event: "room" }, (message) => {
+      const payload = message.payload as { state?: SharedState } | null;
+      if (!payload || !payload.state) return;
+      this.options.onShared(payload.state);
     });
 
     channel.on("broadcast", { event: "move" }, (message) => {
@@ -142,6 +175,18 @@ export class RoomV2Live {
         facing,
       },
     });
+  }
+
+  /** A new or edited note, small enough for one broadcast. */
+  sendNote(note: NoteBroadcast): void {
+    if (!this.channel || !this.subscribed) return;
+    void this.channel.send({ type: "broadcast", event: "note", payload: note });
+  }
+
+  /** The whole shared switch object after a toggle. */
+  sendShared(state: SharedState): void {
+    if (!this.channel || !this.subscribed) return;
+    void this.channel.send({ type: "broadcast", event: "room", payload: { state } });
   }
 
   private scheduleRetry(): void {

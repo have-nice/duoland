@@ -29,9 +29,30 @@ import {
   gridToScreen,
   screenToGrid,
 } from "./iso";
+import {
+  noteDepth,
+  noteScreen,
+  noteSpotFromGrid,
+  paperOf,
+  type Note,
+} from "../state/room-v2-notes";
+import { interactionOf } from "../state/room-v2-interactions";
+import {
+  EMPTY_SHARED,
+  allLightsOff,
+  isCurtainClosed,
+  isLightOn,
+  type SharedState,
+} from "../state/room-v2-shared";
 import { CharacterActor, type CharacterLook } from "./character";
 import { PALETTE } from "./palette";
-import { OPENINGS, type WallSide } from "./room-shape";
+import {
+  OPENINGS,
+  WINDOW_SILL,
+  WINDOW_TOP,
+  WINDOWS,
+  type WallSide,
+} from "./room-shape";
 
 const EDGE = (GRID_SIZE * TILE_HEIGHT) / 2; // 192: screen y at the far floor corner
 
@@ -57,9 +78,16 @@ export class RoomScene {
   private readonly objects = new Container();
   /** Characters sort with the furniture, so a sofa can hide them. */
   private readonly actors = new Container();
+  /** Sticky notes paint above the furniture they sit on. */
+  private readonly notes = new Container();
+  /** Warm pools under the lamps, and the dark of a room with every light off. */
+  private readonly glow = new Graphics();
+  private readonly dim = new Graphics();
   /** Name labels stay above everything, so they never disappear. */
   private readonly labels = new Container();
   private readonly overlay = new Container();
+  /** Curtains drawn over the windows; rebuilt when a window is opened. */
+  private readonly curtains = new Graphics();
 
   private readonly grid = new Graphics();
   private readonly highlight = new Graphics();
@@ -68,6 +96,10 @@ export class RoomScene {
   private readonly sprites = new Map<string, Sprite>();
   private readonly items = new Map<string, PlacedItem>();
   private readonly characters = new Map<string, CharacterActor>();
+  private readonly noteSprites = new Map<string, { root: Container; art: Graphics }>();
+  private readonly noteData = new Map<string, Note>();
+  private noteSelected: string | null = null;
+  private shared: SharedState = { ...EMPTY_SHARED };
   private selectedId: string | null = null;
   private decorate = false;
   private dragging: string | null = null;
@@ -79,12 +111,18 @@ export class RoomScene {
       this.floor,
       this.wallArt,
       this.rugs,
+      this.glow,
       this.objects,
       this.actors,
+      this.notes,
+      this.dim,
       this.labels,
       this.overlay,
     );
-    for (const layer of [this.wallArt, this.rugs, this.objects, this.actors]) layer.sortableChildren = true;
+    for (const layer of [this.wallArt, this.rugs, this.objects, this.actors, this.notes]) {
+      layer.sortableChildren = true;
+    }
+    this.walls.addChild(this.curtains);
     this.overlay.addChild(this.grid, this.highlight, this.marker);
 
     this.buildFloor();
@@ -305,6 +343,7 @@ export class RoomScene {
     }
 
     this.redrawMarker();
+    this.applyShared();
   }
 
   private containerFor(layer: string): Container {
@@ -445,6 +484,188 @@ export class RoomScene {
 
   get tileWidth(): number {
     return TILE_WIDTH;
+  }
+
+  /* ------------------------------------------------------------------ notes */
+
+  setNotes(notes: readonly Note[]): void {
+    const seen = new Set<string>();
+    for (const note of notes) {
+      seen.add(note.id);
+      this.noteData.set(note.id, note);
+
+      let entry = this.noteSprites.get(note.id);
+      if (!entry) {
+        const root = new Container();
+        const art = new Graphics();
+        root.addChild(art);
+        this.noteSprites.set(note.id, { root, art });
+        this.notes.addChild(root);
+        entry = { root, art };
+      }
+
+      const screen = noteScreen(note);
+      entry.root.position.set(Math.round(screen.x), Math.round(screen.y));
+      entry.root.zIndex = noteDepth(note);
+      this.drawNoteArt(entry.art, note, note.id === this.noteSelected);
+    }
+
+    for (const [id, entry] of [...this.noteSprites]) {
+      if (seen.has(id)) continue;
+      entry.root.destroy({ children: true });
+      this.noteSprites.delete(id);
+      this.noteData.delete(id);
+    }
+  }
+
+  /** A small paper square with a pin, three ink lines and a selection ring. */
+  private drawNoteArt(art: Graphics, note: Note, selected: boolean): void {
+    const { paper, ink } = paperOf(note.colour);
+    art.clear();
+    art
+      .roundRect(-9, -7, 18, 14, 1.5)
+      .fill({ color: paper, alpha: 1 })
+      .roundRect(-9, -7, 18, 14, 1.5)
+      .stroke({ width: 1, color: 0x000000, alpha: 0.28 });
+    // The fold in the bottom corner.
+    art.poly([3, 7, 9, 7, 9, 1]).fill({ color: 0xffffff, alpha: 0.35 });
+    for (let line = 0; line < 3; line += 1) {
+      art
+        .moveTo(-6, -3 + line * 4)
+        .lineTo(line === 2 ? 1 : 6, -3 + line * 4)
+        .stroke({ width: 1, color: ink, alpha: 0.55 });
+    }
+    if (note.face === "wall") {
+      art.circle(0, -7, 1.4).fill({ color: 0xd94f4f, alpha: 0.95 });
+    }
+    if (selected) {
+      art
+        .roundRect(-11, -9, 22, 18, 2)
+        .stroke({ width: 1, color: 0xfff3d6, alpha: 0.95 });
+    }
+  }
+
+  setNoteSelection(id: string | null): void {
+    if (this.noteSelected === id) return;
+    this.noteSelected = id;
+    for (const [noteId, entry] of this.noteSprites) {
+      const note = this.noteData.get(noteId);
+      if (note) this.drawNoteArt(entry.art, note, noteId === id);
+    }
+  }
+
+  /** The note under a world point, if any. */
+  noteAt(worldX: number, worldY: number): string | null {
+    let best: { id: string; z: number } | null = null;
+    for (const [id, entry] of this.noteSprites) {
+      const dx = Math.abs(worldX - entry.root.position.x);
+      const dy = Math.abs(worldY - entry.root.position.y);
+      if (dx > 12 || dy > 10) continue;
+      const z = entry.root.zIndex;
+      if (!best || z >= best.z) best = { id, z };
+    }
+    return best?.id ?? null;
+  }
+
+  /** Turns a world point into a note spot: a wall cell above the floor line, or a floor cell. */
+  noteSpotAt(worldX: number, worldY: number): { face: "wall" | "floor"; x: number; y: number } {
+    const grid = screenToGrid(worldX, worldY);
+    return noteSpotFromGrid(grid.x, grid.y);
+  }
+
+  /* ------------------------------------------------- shared room switches */
+
+  setSharedState(state: SharedState): void {
+    this.shared = state;
+    this.applyShared();
+  }
+
+  /** Glow under the lamps that are on, curtains, and the dark of a switched-off room. */
+  private applyShared(): void {
+    const lights: { id: string; x: number; y: number }[] = [];
+    const lightIds: string[] = [];
+    this.glow.clear();
+
+    for (const [id, item] of this.items) {
+      if (interactionOf(item.key) !== "light") continue;
+      lightIds.push(id);
+      const sprite = this.sprites.get(id);
+      if (sprite) lights.push({ id, x: sprite.position.x, y: sprite.position.y });
+    }
+
+    for (const light of lights) {
+      if (!isLightOn(this.shared, light.id)) continue;
+      const y = light.y - 8;
+      this.glow.circle(light.x, y, 30).fill({ color: 0xffc46b, alpha: 0.05 });
+      this.glow.circle(light.x, y, 20).fill({ color: 0xffc46b, alpha: 0.07 });
+      this.glow.circle(light.x, y, 11).fill({ color: 0xffd89a, alpha: 0.1 });
+    }
+
+    this.curtains.clear();
+    for (const window of WINDOWS) {
+      if (!isCurtainClosed(this.shared, window.key)) continue;
+      const a = edgePoint(window.side, window.from);
+      const b = edgePoint(window.side, window.to);
+      const sill = WINDOW_SILL;
+      const top = WINDOW_TOP;
+      const inset = 3;
+      this.curtains
+        .poly([
+          a.x + inset, a.y + inset / 2 - sill,
+          b.x - inset, b.y - inset / 2 - sill,
+          b.x - inset, b.y - inset / 2 - top,
+          a.x + inset, a.y + inset / 2 - top,
+        ])
+        .fill(0xc9a27b);
+      const mid = edgePoint(window.side, (window.from + window.to) / 2);
+      for (const t of [0.25, 0.5, 0.75]) {
+        const p = edgePoint(window.side, window.from + (window.to - window.from) * t);
+        this.curtains
+          .moveTo(p.x, p.y - sill)
+          .lineTo(p.x, p.y - top)
+          .stroke({ width: 1, color: 0x9a7554, alpha: 0.6 });
+      }
+      this.curtains
+        .moveTo(mid.x, mid.y - top)
+        .lineTo(mid.x, mid.y - sill)
+        .stroke({ width: 2, color: 0x8a6746, alpha: 0.5 });
+    }
+
+    this.dim.clear();
+    if (allLightsOff(this.shared, lightIds)) {
+      const half = EDGE * 2;
+      this.dim
+        .poly([
+          0, -WALL_HEIGHT,
+          half, EDGE - WALL_HEIGHT,
+          0, EDGE * 2 - WALL_HEIGHT,
+          -half, EDGE - WALL_HEIGHT,
+          0, -WALL_HEIGHT,
+        ])
+        .fill({ color: 0x1a1630, alpha: 0.34 });
+      this.dim
+        .poly([
+          0, 0,
+          half, EDGE,
+          0, EDGE * 2,
+          -half, EDGE,
+          0, 0,
+        ])
+        .fill({ color: 0x1a1630, alpha: 0.22 });
+    }
+  }
+
+  /** Window (not the doorway) under a world point, as a shared key. */
+  openingAt(worldX: number, worldY: number): string | null {
+    for (const window of WINDOWS) {
+      const t = window.side === "north" ? worldX / (EDGE * 2) : -worldX / (EDGE * 2);
+      if (t < window.from || t > window.to) continue;
+      const baseY = t * EDGE * 2 * 0.5;
+      const height = baseY - worldY;
+      if (height < WINDOW_SILL || height > WINDOW_TOP) continue;
+      return window.key;
+    }
+    return null;
   }
 
   /* ------------------------------------------------------------ characters */

@@ -24,7 +24,13 @@ export type Category =
 /** Where a piece paints: on the floor, on the floor but under everything, or on a wall. */
 export type Layer = "floor" | "rug" | "wall";
 
-export type Interaction = "none" | "light" | "toggle";
+/**
+ * What a tap on a piece does in view mode.
+ *
+ * `light` switches it on and off, `toggle` opens and closes it, `info` only says
+ * a line about it, and `none` does nothing at all: a tap there walks instead.
+ */
+export type Interaction = "none" | "light" | "toggle" | "info";
 
 export type CatalogueItem = {
   key: string;

@@ -22,8 +22,10 @@ export type RoomPointerHandlers = {
   cancelDrag: () => void;
   /** A tap without movement in decorate mode. `id` is null for empty floor. */
   tap: (id: string | null) => void;
-  /** A tap without movement in view mode: walk to this screen point. */
+  /** A tap without movement in view mode: walk, or act on what is there. */
   walk: (x: number, y: number) => void;
+  /** The pointer moved over a screen point in view mode, for note hover. */
+  hover: (x: number, y: number) => void;
 };
 
 /** Movement under this many pixels still counts as a tap. */
@@ -105,6 +107,7 @@ export function attachCameraControls(
     points.set(event.pointerId, point);
 
     if (downPoint && Math.hypot(point.x - downPoint.x, point.y - downPoint.y) > TAP_SLOP) moved = true;
+    if (!handlers.isDecorate() && !dragId) handlers.hover(point.x, point.y);
 
     if (points.size >= 2) {
       const next = pinchState();

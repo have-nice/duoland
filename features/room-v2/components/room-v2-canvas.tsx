@@ -20,6 +20,11 @@ type Props = {
   onDrop: (id: string, cell: DropCell, valid: boolean) => void;
   /** The owner's character moved (about once a frame while walking). */
   onSelfMove: (state: CharacterPosition) => void;
+  onNoteTap: (id: string) => void;
+  onNoteHover: (id: string | null) => void;
+  onNotePlace: (spot: { face: "wall" | "floor"; x: number; y: number }) => void;
+  onInteract: (id: string) => void;
+  onToggleWindow: (key: string) => void;
   onReady: (handle: RoomV2Handle | null) => void;
 };
 
@@ -36,6 +41,11 @@ export function RoomV2Canvas({
   onDragPreview,
   onDrop,
   onSelfMove,
+  onNoteTap,
+  onNoteHover,
+  onNotePlace,
+  onInteract,
+  onToggleWindow,
   onReady,
 }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -44,9 +54,35 @@ export function RoomV2Canvas({
 
   // The mount effect runs once, so it reads the latest props and callbacks
   // through a ref that every render refreshes.
-  const latest = useRef({ items, decorate, onSelect, onDragPreview, onDrop, onSelfMove, onReady });
+  const latest = useRef({
+    items,
+    decorate,
+    onSelect,
+    onDragPreview,
+    onDrop,
+    onSelfMove,
+    onNoteTap,
+    onNoteHover,
+    onNotePlace,
+    onInteract,
+    onToggleWindow,
+    onReady,
+  });
   useEffect(() => {
-    latest.current = { items, decorate, onSelect, onDragPreview, onDrop, onSelfMove, onReady };
+    latest.current = {
+      items,
+      decorate,
+      onSelect,
+      onDragPreview,
+      onDrop,
+      onSelfMove,
+      onNoteTap,
+      onNoteHover,
+      onNotePlace,
+      onInteract,
+      onToggleWindow,
+      onReady,
+    };
   });
 
   useEffect(() => {
@@ -59,6 +95,11 @@ export function RoomV2Canvas({
       onDragPreview: (id, cell, valid) => latest.current.onDragPreview(id, cell, valid),
       onDrop: (id, cell, valid) => latest.current.onDrop(id, cell, valid),
       onSelfMove: (state) => latest.current.onSelfMove(state),
+      onNoteTap: (id) => latest.current.onNoteTap(id),
+      onNoteHover: (id) => latest.current.onNoteHover(id),
+      onNotePlace: (spot) => latest.current.onNotePlace(spot),
+      onInteract: (id) => latest.current.onInteract(id),
+      onToggleWindow: (key) => latest.current.onToggleWindow(key),
     };
 
     void (async () => {

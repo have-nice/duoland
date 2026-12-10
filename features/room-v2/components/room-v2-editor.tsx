@@ -3,10 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  deleteNoteAction,
   loadCharacterStatesAction,
+  loadNotesAction,
   loadRoomV2Action,
+  loadSharedStateAction,
   saveCharacterStateAction,
+  saveNoteAction,
   saveRoomV2Action,
+  saveSharedStateAction,
 } from "@/features/room-v2/actions";
 import { PACKS } from "@/features/room-v2/assets/catalogue";
 import { RoomV2Canvas } from "@/features/room-v2/components/room-v2-canvas";
@@ -18,7 +23,41 @@ import {
   type CharacterState,
   type Facing,
 } from "@/features/room-v2/state/room-v2-characters";
-import { RoomV2Live, type LiveStatus, type PartnerSnapshot } from "@/features/room-v2/state/room-v2-live";
+import {
+  doorLine,
+  curtainLine,
+  infoLine,
+  interactionOf,
+  itemName,
+  lightLine,
+} from "@/features/room-v2/state/room-v2-interactions";
+import {
+  RoomV2Live,
+  type LiveStatus,
+  type NoteBroadcast,
+  type PartnerSnapshot,
+} from "@/features/room-v2/state/room-v2-live";
+import {
+  NOTE_COLOURS,
+  NOTE_MAX,
+  DEFAULT_COLOUR,
+  noteFromRow,
+  noteTime,
+  paperOf,
+  type Note,
+  type NoteColour,
+  type NoteFace,
+  type NoteRow,
+} from "@/features/room-v2/state/room-v2-notes";
+import {
+  isCurtainClosed,
+  isDoorOpen,
+  isLightOn,
+  withCurtain,
+  withDoor,
+  withLight,
+  type SharedState,
+} from "@/features/room-v2/state/room-v2-shared";
 import {
   canFlip,
   canRotate,
@@ -40,6 +79,21 @@ type Props = {
   selfId: string;
   self: CharacterState;
   partner: CharacterState | null;
+  initialNotes: NoteRow[];
+  memberNames: Record<string, string>;
+  initialShared: SharedState;
+  initialSharedRevision: number;
+};
+
+/** The note form, open for a new note or an edit of an existing one. */
+type NoteForm = {
+  id: string | null;
+  body: string;
+  colour: NoteColour;
+  face: NoteFace;
+  x: number;
+  y: number;
+  revision: number;
 };
 
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -60,7 +114,17 @@ const CHIP: Record<SaveState, string> = {
   error: "Not saved",
 };
 
-export function RoomV2Editor({ spaceId, initialRows, selfId, self, partner }: Props) {
+export function RoomV2Editor({
+  spaceId,
+  initialRows,
+  selfId,
+  self,
+  partner,
+  initialNotes,
+  memberNames,
+  initialShared,
+  initialSharedRevision,
+}: Props) {
   const [items, setItems] = useState<PlacedItem[]>(() => rowsToItems(initialRows));
   const [baseline, setBaseline] = useState<PlacedItem[]>(() => rowsToItems(initialRows));
   const [selection, setSelection] = useState<string | null>(null);
@@ -70,6 +134,17 @@ export function RoomV2Editor({ spaceId, initialRows, selfId, self, partner }: Pr
   const [error, setError] = useState<string | null>(null);
   const [historyDepth, setHistoryDepth] = useState({ past: 0, future: 0 });
   const [liveStatus, setLiveStatus] = useState<LiveStatus>("connecting");
+  const [notes, setNotes] = useState<Note[]>(() =>
+    initialNotes.map((row) => noteFromRow(row, memberNames)),
+  );
+  const [noteMode, setNoteMode] = useState(false);
+  const [noteForm, setNoteForm] = useState<NoteForm | null>(null);
+  const [noteBusy, setNoteBusy] = useState(false);
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const [openNote, setOpenNote] = useState<string | null>(null);
+  const [hoverNote, setHoverNote] = useState<string | null>(null);
+  const [roomLine, setRoomLine] = useState<string | null>(null);
+  const [shared, setShared] = useState<SharedState>(initialShared);
   const [partnerPlace, setPartnerPlace] = useState<{ x: number; y: number; facing: Facing } | null>(
     partner ? { x: partner.x, y: partner.y, facing: partner.facing } : null,
   );
@@ -103,6 +178,10 @@ export function RoomV2Editor({ spaceId, initialRows, selfId, self, partner }: Pr
   const liveRef = useRef<RoomV2Live | null>(null);
   const partnerSeenRef = useRef(false);
   const captionAtRef = useRef(0);
+  const notesRef = useRef(notes);
+  const sharedRef = useRef(shared);
+  const sharedRevisionRef = useRef(initialSharedRevision);
+  const namesRef = useRef(memberNames);
 
   useEffect(() => {
     itemsRef.current = items;
@@ -178,6 +257,191 @@ export function RoomV2Editor({ spaceId, initialRows, selfId, self, partner }: Pr
     [saveOwnCharacter],
   );
 
+  /* ------------------------------------------------------- notes & switches */
+
+  /** Adds, replaces or removes one note in the list the room draws. */
+  const mergeNote = useCallback((message: NoteBroadcast) => {
+    setNotes((current) => {
+      if (message.action === "delete") return current.filter((note) => note.id !== message.id);
+      const now = new Date().toISOString();
+      const incoming: Note = {
+        id: message.id,
+        body: message.body ?? "",
+        colour: message.colour ?? DEFAULT_COLOUR,
+        face: message.face === "wall" ? "wall" : "floor",
+        cellX: message.cellX ?? 8,
+        cellY: message.cellY ?? 14,
+        revision: message.revision ?? 1,
+        authorId: "",
+        authorName: message.authorName ?? "Partner",
+        createdAt: message.createdAt ?? now,
+        updatedAt: message.updatedAt ?? now,
+      };
+      const index = current.findIndex((note) => note.id === incoming.id);
+      if (index === -1) return [...current, incoming];
+      const next = [...current];
+      next[index] = { ...next[index], ...incoming, authorName: incoming.authorName };
+      return next;
+    });
+  }, []);
+
+  const onNote = useCallback((message: NoteBroadcast) => mergeNote(message), [mergeNote]);
+
+  /** A switch the partner flipped arrives whole, so the room matches at once. */
+  const onShared = useCallback((state: SharedState) => {
+    sharedRevisionRef.current += 1;
+    setShared(state);
+  }, []);
+
+  const broadcastNote = useCallback((note: Note, action: "upsert" | "delete") => {
+    liveRef.current?.sendNote({
+      action,
+      id: note.id,
+      authorName: note.authorName,
+      body: note.body,
+      colour: note.colour,
+      face: note.face,
+      cellX: note.cellX,
+      cellY: note.cellY,
+      revision: note.revision,
+      createdAt: note.createdAt,
+      updatedAt: note.updatedAt,
+    });
+  }, []);
+
+  /** Opens the note form for a fresh note at the tapped spot. */
+  const onNotePlace = useCallback((spot: { face: NoteFace; x: number; y: number }) => {
+    setNoteMode(false);
+    setNoteError(null);
+    setOpenNote(null);
+    setNoteForm({ id: null, body: "", colour: DEFAULT_COLOUR, face: spot.face, x: spot.x, y: spot.y, revision: 0 });
+  }, []);
+
+  /** A tapped note: its full text opens under the room. */
+  const onNoteTap = useCallback((id: string) => {
+    setOpenNote((current) => (current === id ? null : id));
+  }, []);
+
+  const submitNote = useCallback(async () => {
+    const form = noteForm;
+    if (!form || noteBusy) return;
+    const body = form.body.trim();
+    if (body.length === 0) {
+      setNoteError("Write a few words first.");
+      return;
+    }
+
+    setNoteBusy(true);
+    try {
+      const result = await saveNoteAction(spaceId, {
+        id: form.id,
+        body,
+        colour: form.colour,
+        face: form.face,
+        cellX: form.x,
+        cellY: form.y,
+        revision: form.revision,
+      });
+      if (!result.ok) {
+        setNoteError(result.error);
+        return;
+      }
+      const saved = noteFromRow(result.row, namesRef.current);
+      setNotes((current) => {
+        const index = current.findIndex((note) => note.id === saved.id);
+        if (index === -1) return [...current, saved];
+        const next = [...current];
+        next[index] = saved;
+        return next;
+      });
+      broadcastNote(saved, "upsert");
+      setNoteForm(null);
+      setNoteError(null);
+      setOpenNote(saved.id);
+    } catch {
+      setNoteError("The note was not saved. Check your connection.");
+    } finally {
+      setNoteBusy(false);
+    }
+  }, [broadcastNote, noteBusy, noteForm, spaceId]);
+
+  const removeNote = useCallback(
+    async (note: Note) => {
+      const result = await deleteNoteAction(spaceId, note.id, note.revision);
+      if (!result.ok) {
+        setNoteError(result.error);
+        return;
+      }
+      setNotes((current) => current.filter((entry) => entry.id !== note.id));
+      broadcastNote(note, "delete");
+      setOpenNote(null);
+      setNoteForm(null);
+      setNoteError(null);
+    },
+    [broadcastNote, spaceId],
+  );
+
+  /** Saves the whole switch object; both people see the same room afterwards. */
+  const applyShared = useCallback(
+    async (next: SharedState, line: string) => {
+      const previous = sharedRef.current;
+      setShared(next);
+      setRoomLine(line);
+      sharedRevisionRef.current += 1;
+
+      const result = await saveSharedStateAction(spaceId, next, sharedRevisionRef.current - 1);
+      if (!result.ok) {
+        setShared(previous);
+        sharedRevisionRef.current -= 1;
+        setRoomLine("The room changed in the other window. Tap again.");
+        const fresh = await loadSharedStateAction(spaceId);
+        if (fresh.ok) {
+          sharedRevisionRef.current = fresh.revision;
+          setShared(fresh.state);
+        }
+        return;
+      }
+      sharedRevisionRef.current = result.revision;
+      setShared(result.state);
+      liveRef.current?.sendShared(result.state);
+    },
+    [spaceId],
+  );
+
+  const onInteract = useCallback(
+    (id: string) => {
+      const item = itemsRef.current.find((entry) => entry.id === id);
+      if (!item) return;
+      const kind = interactionOf(item.key);
+      const state = sharedRef.current;
+
+      if (kind === "light") {
+        const on = !isLightOn(state, id);
+        void applyShared(withLight(state, id, on), lightLine(item.key, on));
+        return;
+      }
+      if (kind === "toggle") {
+        const open = !isDoorOpen(state, id);
+        void applyShared(withDoor(state, id, open), doorLine(item.key, open));
+        return;
+      }
+      if (kind === "info") {
+        setRoomLine(infoLine(item.key));
+        return;
+      }
+      setRoomLine(`The ${itemName(item.key).toLowerCase()} has nothing to switch.`);
+    },
+    [applyShared],
+  );
+
+  const onToggleWindow = useCallback(
+    (key: string) => {
+      const closed = !isCurtainClosed(sharedRef.current, key);
+      void applyShared(withCurtain(sharedRef.current, key, closed), curtainLine(key, closed));
+    },
+    [applyShared],
+  );
+
   const onPartner = useCallback((snapshot: PartnerSnapshot) => {
     const handle = handleRef.current;
     if (!handle) return;
@@ -196,14 +460,28 @@ export function RoomV2Editor({ spaceId, initialRows, selfId, self, partner }: Pr
     }
   }, []);
 
-  /** After a dropped socket: read the partner's last stored place. */
+  /**
+   * After a dropped socket (and on the first connect): read back everything the
+   * other person may have changed while this browser was out — their place,
+   * the notes, and the room's switches.
+   */
   const resyncPartner = useCallback(async () => {
-    const result = await loadCharacterStatesAction(spaceId);
-    if (!result.ok || !partner) return;
-    const row = result.rows.find((entry) => entry.user_id === partner.userId);
-    if (!row) return;
+    const [characterResult, noteResult, sharedResult] = await Promise.all([
+      loadCharacterStatesAction(spaceId),
+      loadNotesAction(spaceId),
+      loadSharedStateAction(spaceId),
+    ]);
+
+    if (noteResult.ok) setNotes(noteResult.rows.map((row) => noteFromRow(row, namesRef.current)));
+    if (sharedResult.ok) {
+      sharedRevisionRef.current = sharedResult.revision;
+      setShared(sharedResult.state);
+    }
+
+    if (!characterResult.ok || !partner) return;
+    const row = characterResult.rows.find((entry) => entry.user_id === partner.userId);
     const handle = handleRef.current;
-    if (!handle) return;
+    if (!row || !handle) return;
     const palette = Math.max(0, Math.min(1, row.palette));
     handle.setPartner({ name: partner.name, palette });
     handle.placePartner({ x: row.home_cell_x, y: row.home_cell_y }, fromDbFacing(row.facing));
@@ -219,6 +497,8 @@ export function RoomV2Editor({ spaceId, initialRows, selfId, self, partner }: Pr
       name: self.name,
       palette: self.palette,
       onPartner,
+      onNote,
+      onShared,
       onResync: () => void resyncPartner(),
       onStatus: setLiveStatus,
     });
@@ -228,7 +508,7 @@ export function RoomV2Editor({ spaceId, initialRows, selfId, self, partner }: Pr
       live.disconnect();
       liveRef.current = null;
     };
-  }, [onPartner, partner, resyncPartner, self.name, self.palette, selfId, spaceId]);
+  }, [onNote, onPartner, onShared, partner, resyncPartner, self.name, self.palette, selfId, spaceId]);
 
   /** The canvas is ready: put both characters where the table says they stand. */
   const handleReady = useCallback(
@@ -243,9 +523,31 @@ export function RoomV2Editor({ spaceId, initialRows, selfId, self, partner }: Pr
         handle.setPartner({ name: partner.name, palette: partner.palette });
         handle.placePartner({ x: partner.x, y: partner.y }, partner.facing);
       }
+
+      handle.setNotes(notesRef.current);
+      handle.setSharedState(sharedRef.current);
+      handle.setNoteSelection(null);
     },
     [partner, self.name, self.palette],
   );
+
+  useEffect(() => {
+    notesRef.current = notes;
+    handleRef.current?.setNotes(notes);
+  }, [notes]);
+
+  useEffect(() => {
+    sharedRef.current = shared;
+    handleRef.current?.setSharedState(shared);
+  }, [shared]);
+
+  useEffect(() => {
+    handleRef.current?.setNoteMode(noteMode);
+  }, [noteMode]);
+
+  useEffect(() => {
+    handleRef.current?.setNoteSelection(openNote ?? hoverNote);
+  }, [hoverNote, openNote]);
 
   /* -------------------------------------------------------------- saving */
 
@@ -522,6 +824,9 @@ export function RoomV2Editor({ spaceId, initialRows, selfId, self, partner }: Pr
       }
       return !on;
     });
+    // Decorate mode owns every tap, so a half-finished note is put away.
+    setNoteMode(false);
+    setNoteForm(null);
   }, []);
 
   const refreshFromServer = useCallback(async () => {
@@ -544,6 +849,10 @@ export function RoomV2Editor({ spaceId, initialRows, selfId, self, partner }: Pr
   }, [spaceId, syncHistory]);
 
   const selected = useMemo(() => items.find((item) => item.id === selection) ?? null, [items, selection]);
+  const activeNote = useMemo(
+    () => notes.find((note) => note.id === (openNote ?? hoverNote)) ?? null,
+    [hoverNote, notes, openNote],
+  );
   const packs = useMemo(() => Object.values(PACKS), []);
   const chip = saveState === "idle" && decorate ? "Decorate" : CHIP[saveState];
 
@@ -628,6 +937,11 @@ export function RoomV2Editor({ spaceId, initialRows, selfId, self, partner }: Pr
               if (valid) moveTo(id, cell);
             }}
             onSelfMove={onSelfMove}
+            onNoteTap={onNoteTap}
+            onNoteHover={setHoverNote}
+            onNotePlace={onNotePlace}
+            onInteract={onInteract}
+            onToggleWindow={onToggleWindow}
             onReady={handleReady}
           />
 
@@ -658,6 +972,171 @@ export function RoomV2Editor({ spaceId, initialRows, selfId, self, partner }: Pr
               </span>
             ) : null}
           </div>
+
+          {!decorate ? (
+            <div className="mt-2 space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNoteMode((on) => !on);
+                    setNoteForm(null);
+                    setNoteError(null);
+                  }}
+                  aria-pressed={noteMode}
+                  className={
+                    noteMode
+                      ? "rounded-full bg-amber-200 px-2.5 py-1 text-[10px] font-medium text-amber-950"
+                      : "rounded-full border border-amber-200/25 px-2.5 py-1 text-[10px] text-amber-100/80 hover:border-amber-200/50"
+                  }
+                >
+                  {noteMode ? "Cancel note" : "Leave a note"}
+                </button>
+                <span className="text-[10px] text-violet-200/40">
+                  {noteMode
+                    ? "Tap a wall or the floor to choose the spot."
+                    : `${notes.length} note${notes.length === 1 ? "" : "s"} in the room · tap one to read it`}
+                </span>
+              </div>
+
+              {/* Plain text only: no rich text, no images, no emoji picker. */}
+              {noteForm ? (
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void submitNote();
+                  }}
+                  className="rounded-2xl border border-amber-200/20 bg-amber-100/5 p-3"
+                >
+                  <label className="block text-[10px] text-amber-100/70" htmlFor="note-body">
+                    {noteForm.face === "wall" ? "Your note on the wall" : "Your note on the floor"}
+                  </label>
+                  <textarea
+                    id="note-body"
+                    autoFocus
+                    rows={3}
+                    maxLength={NOTE_MAX}
+                    value={noteForm.body}
+                    onChange={(event) => setNoteForm({ ...noteForm, body: event.target.value })}
+                    placeholder="A few words for the room…"
+                    className="mt-1 w-full resize-none rounded-xl border border-amber-200/20 bg-[#1b1613] px-2.5 py-2 text-[12px] text-amber-50 placeholder:text-amber-100/25 focus:border-amber-200/45 focus:outline-none"
+                  />
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                    {NOTE_COLOURS.map((colour) => (
+                      <button
+                        key={colour.id}
+                        type="button"
+                        onClick={() => setNoteForm({ ...noteForm, colour: colour.id })}
+                        aria-pressed={noteForm.colour === colour.id}
+                        aria-label={colour.label}
+                        className={
+                          noteForm.colour === colour.id
+                            ? "h-5 w-5 rounded-full ring-2 ring-amber-100/80"
+                            : "h-5 w-5 rounded-full ring-1 ring-black/25"
+                        }
+                        style={{ background: colour.paper }}
+                      />
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setNoteForm({
+                          ...noteForm,
+                          face: noteForm.face === "wall" ? "floor" : "wall",
+                        })
+                      }
+                      className="ml-1 rounded-full border border-amber-200/20 px-2 py-0.5 text-[10px] text-amber-100/70"
+                    >
+                      Put it on the {noteForm.face === "wall" ? "floor" : "wall"}
+                    </button>
+                    <span className="ml-auto text-[10px] text-amber-100/40">
+                      {noteForm.body.length}/{NOTE_MAX}
+                    </span>
+                  </div>
+                  {noteError ? (
+                    <p role="alert" className="mt-2 text-[10px] text-rose-200/85">
+                      {noteError}
+                    </p>
+                  ) : null}
+                  <div className="mt-2 flex items-center gap-1.5">
+                    <button
+                      type="submit"
+                      disabled={noteBusy}
+                      className="rounded-full bg-amber-200 px-3 py-1 text-[10px] font-medium text-amber-950 disabled:opacity-40"
+                    >
+                      {noteForm.id ? "Save changes" : "Pin it here"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNoteForm(null);
+                        setNoteError(null);
+                      }}
+                      className="rounded-full border border-amber-200/20 px-3 py-1 text-[10px] text-amber-100/70"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              ) : null}
+
+              {activeNote ? (
+                <div
+                  role="status"
+                  className="rounded-2xl border border-amber-200/15 px-3 py-2"
+                  style={{ background: "rgba(255, 246, 219, 0.05)" }}
+                >
+                  <p className="text-[12px] leading-relaxed break-words whitespace-pre-wrap text-amber-50/90">
+                    {activeNote.body}
+                  </p>
+                  <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[10px] text-amber-100/45">
+                    <span
+                      aria-hidden
+                      className="inline-block h-2.5 w-2.5 rounded-[2px]"
+                      style={{ background: paperOf(activeNote.colour).paper }}
+                    />
+                    <span>
+                      {activeNote.authorName} · {noteTime(activeNote.updatedAt)}
+                    </span>
+                    {openNote === activeNote.id ? (
+                      <span className="ml-auto flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNoteForm({
+                              id: activeNote.id,
+                              body: activeNote.body,
+                              colour: activeNote.colour,
+                              face: activeNote.face,
+                              x: activeNote.cellX,
+                              y: activeNote.cellY,
+                              revision: activeNote.revision,
+                            })
+                          }
+                          className="rounded-full border border-amber-200/25 px-2 py-0.5 text-[10px] text-amber-100/75"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void removeNote(activeNote)}
+                          className="rounded-full border border-rose-300/25 px-2 py-0.5 text-[10px] text-rose-100/75"
+                        >
+                          Delete
+                        </button>
+                      </span>
+                    ) : null}
+                  </p>
+                </div>
+              ) : null}
+
+              {roomLine ? (
+                <p aria-live="polite" className="text-[10px] text-amber-100/55">
+                  {roomLine}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           {decorate ? (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -725,7 +1204,7 @@ export function RoomV2Editor({ spaceId, initialRows, selfId, self, partner }: Pr
       <p className="mt-2 text-[10px] text-violet-200/35">
         {decorate
           ? "Drag a piece to move it · drag the floor to pan · pinch or scroll to zoom · Esc deselects · arrows nudge · Delete removes · ⌘/Ctrl+Z undoes"
-          : "Tap the floor to walk there · drag to look around · pinch or scroll to zoom · double click to fit the house"}
+          : "Tap the floor to walk there · tap a lamp, a window, a wardrobe or a note to use it · drag to look around · pinch or scroll to zoom · double click to fit the house"}
       </p>
 
       {/* CC-BY and CC-BY-SA require the artists to be named wherever their art appears. */}

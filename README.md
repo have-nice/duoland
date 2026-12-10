@@ -735,6 +735,7 @@ same guard as the furniture; a refused write is ignored and the next step retrie
 
 ### Licence of the character art
 
+
 **CC-BY-SA 3.0** — "Isometric 32x16 Person sprite" by Leonhard Vogt,
 <https://opengameart.org/content/isometric-32x16-person-sprite>. It is the only free sheet
 found with four isometric directions, a walk cycle and a 16 x 32 pixel frame that fits this
@@ -742,3 +743,76 @@ found with four isometric directions, a walk cycle and a 16 x 32 pixel frame tha
 share-alike term therefore covers the character sprite in this project — the rest of the room
 is unchanged. Attribution is in the app under the canvas and in
 `features/room-v2/assets/CREDITS.md`.
+
+
+## 17b. Our Room V2 — notes and switches
+
+### Notes
+
+- **Leave a note.** In view mode the button `Leave a note` arms a tap: tap a wall or the floor and a
+  small form opens. Type up to 280 plain characters, pick one of six paper colours, and press
+  `Pin it here`. `Put it on the floor` / `Put it on the wall` moves it to the other face.
+- **Read a note.** Hover the mouse over a note or tap it. The full text opens under the room with
+  the writer's name and when it was written in plain words (`Sam · 5 minutes ago`). Notes carry
+  three ruled lines on the paper, so the room stays quiet.
+- **Edit or delete.** Tap a note, then `Edit` or `Delete`. Either person can do both; the note
+  keeps the name of the person who wrote it.
+- **Live.** A saved note is broadcast on `room-v2:<spaceId>` and appears in the other window with
+  no reload. A deleted one disappears there too. After a reconnect the notes are read back from
+  the table.
+- **It stays out of the way.** A note is drawn above the furniture on its cell and never blocks a
+  walk. Notes are not part of the furniture list, so decorate mode never drags one.
+- **Saved** in `room_v2_notes` with the same revision guard as the furniture: an edit sends
+  `revision + 1` and filters on the revision it loaded, and a refused write says so plainly.
+
+### Furniture switches
+
+- **Lights (6 pieces).** A tap on a table lamp, lantern, stove, oven, fireplace or brick stove
+  switches it on or off. A light that is on throws a warm pool on the floor; when every light is
+  off the whole room darkens a little.
+- **Doors (6 pieces).** A tap on a wardrobe, cabinet or cupboard opens or closes it. The state is
+  kept and shared, and the room says so in a line of text. There is no second sprite of an open
+  door in the free packs, so the piece itself does not change shape — this is stated rather than
+  faked with a stretched sprite.
+- **Windows (3, drawn in code).** A tap on a window draws a curtain across it or opens it to the
+  night.
+- **Wall pieces (7).** A tap on a banner, a mirror, the wall shelf, the clock or the hanging plant
+  shows one calm line of text about it.
+- **Everything else does nothing.** 55 of the 76 catalogue pieces have `"interaction": "none"`
+  (beds, sofas, tables, rugs, plants, kitchen things and so on). A tap on one of them walks the
+  character there instead of inventing a behaviour. **There is no computer or screen piece at
+  all** — the `electronics` category is still empty because no free sprite was found — so the
+  requested on/off for a computer has nothing to act on yet.
+- **Tap order in view mode:** a spot for a new note, then a note, then a window, then an
+  interactive piece, then the floor to walk. In decorate mode a tap still selects the piece.
+
+### What is shared and what is only local
+
+- **Shared and stored:** the notes, and every switch in
+  `room_v2_configurations.shared_state` (`{"off": [ids], "open": [ids], "cur": ["north:0.12"]}`).
+  Only switches that differ from the default are listed, so a quiet room stores a few bytes; the
+  full object with all 12 pieces switched and all 3 curtains drawn is 549 bytes, under the
+  column's 600-byte check. The configuration row keeps the same `revision` guard.
+- **Local only:** which note card is open, the hover highlight, the half-typed note, the light
+  glow animation, and the line of text under the room. None of these is stored or sent.
+- **Live, not stored:** the Realtime `note` and `room` broadcasts. A missed message is repaired by
+  the reconnect resync, which reads notes, switches and the partner's place again.
+
+### Checks
+
+- `python3 scripts/room-v2-note-light-test.py` — 14/14: a wall note on any wall cell lands inside
+  that wall (44 px above the floor line), a floor note lands on its diamond centre, the full
+  switch object fits the 600-byte column and survives a save/load round trip, a light switched
+  back on leaves the list, and the revision contract accepts only the next revision.
+- `python3 scripts/room-v2-hit-test.py` (10/10) and `python3 scripts/room-v2-path-test.py` (10/10)
+  still pass; `npx tsc --noEmit`, `npx eslint .` and `next build` pass.
+
+### Not verified here
+
+- **None of this was watched on screen.** WebGL still does not start in this cloud browser, so
+  the note paper, the glow, the dark room and the curtain were not seen drawn. The note positions
+  were checked with the same formula offscreen, but the look of the paper, the glow strength
+  (`0.05`–`0.1` alpha) and the dark overlay (`0.34` over the walls, `0.22` over the floor) need a
+  real browser to judge.
+- **Two windows were not used,** by instruction. So the live note broadcast, the shared switch
+  broadcast and the reconnect resync are written but untested end to end.

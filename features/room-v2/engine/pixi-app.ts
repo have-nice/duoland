@@ -13,7 +13,10 @@ import {
   isPlacementLegal,
   type PlacedItem,
 } from "../state/room-v2-model";
+import { interactionOf } from "../state/room-v2-interactions";
+import type { Note } from "../state/room-v2-notes";
 import { blockedGrid, findPath, isFree, nearestFreeCell } from "../state/room-v2-path";
+import type { SharedState } from "../state/room-v2-shared";
 import { IsoCamera } from "./camera";
 import type { Facing } from "./character";
 import { GRID_SIZE, roomBounds, screenToGrid } from "./iso";
@@ -34,6 +37,16 @@ export type RoomV2Callbacks = {
   onDrop: (id: string, cell: DropCell, valid: boolean) => void;
   /** The owner's character moved; fires about once a frame while walking. */
   onSelfMove: (state: CharacterPosition) => void;
+  /** A note was tapped in view mode. */
+  onNoteTap: (id: string) => void;
+  /** The pointer entered or left a note, for the hover card. */
+  onNoteHover: (id: string | null) => void;
+  /** A spot was tapped while the note form is open. */
+  onNotePlace: (spot: { face: "wall" | "floor"; x: number; y: number }) => void;
+  /** An interactive piece was tapped in view mode. */
+  onInteract: (id: string) => void;
+  /** A window was tapped in view mode. */
+  onToggleWindow: (key: string) => void;
 };
 
 export type CharacterPosition = { x: number; y: number; facing: Facing; walking: boolean };
@@ -70,6 +83,11 @@ export type RoomV2Handle = {
   glidePartner: (cell: DropCell, facing: Facing) => void;
   /** Walk the owner's character to a cell. False when there is no walk. */
   walkTo: (cell: DropCell) => boolean;
+  setNotes: (notes: readonly Note[]) => void;
+  setNoteSelection: (id: string | null) => void;
+  setSharedState: (state: SharedState) => void;
+  /** While on, a tap in the room picks a spot for a new note. */
+  setNoteMode: (on: boolean) => void;
 };
 
 /** How long the renderer may take to come up before we give up. */
@@ -226,6 +244,8 @@ export async function mountRoomV2(
   /* ------------------------------------------------------------ characters */
 
   let lastReport: CharacterPosition | null = null;
+  let noteMode = false;
+  let hoveredNote: string | null = null;
 
   const kick = () => {
     if (!app.ticker.started) app.ticker.start();
@@ -299,8 +319,43 @@ export async function mountRoomV2(
     walk: (x, y) => {
       if (!scene || decorate) return;
       const point = worldPoint(x, y);
-      const cell = screenToGrid(point.x, point.y);
-      walkTo(cell);
+
+      // A new note wins over everything, then a note, a window and furniture.
+      if (noteMode) {
+        callbacks.onNotePlace(scene.noteSpotAt(point.x, point.y));
+        return;
+      }
+
+      const note = scene.noteAt(point.x, point.y);
+      if (note) {
+        callbacks.onNoteTap(note);
+        return;
+      }
+
+      const window = scene.openingAt(point.x, point.y);
+      if (window) {
+        callbacks.onToggleWindow(window);
+        return;
+      }
+
+      const id = scene.hitTest(point.x, point.y);
+      if (id) {
+        const item = itemsById.get(id);
+        if (item && interactionOf(item.key) !== "none") {
+          callbacks.onInteract(id);
+          return;
+        }
+      }
+
+      walkTo(screenToGrid(point.x, point.y));
+    },
+    hover: (x, y) => {
+      if (!scene) return;
+      const point = worldPoint(x, y);
+      const id = scene.noteAt(point.x, point.y);
+      if (id === hoveredNote) return;
+      hoveredNote = id;
+      callbacks.onNoteHover(id);
     },
   });
 
@@ -402,5 +457,21 @@ export async function mountRoomV2(
       kick();
     },
     walkTo,
+    setNotes: (notes) => {
+      scene?.setNotes(notes);
+      app.render();
+    },
+    setNoteSelection: (id) => {
+      scene?.setNoteSelection(id);
+      app.render();
+    },
+    setSharedState: (state) => {
+      scene?.setSharedState(state);
+      app.render();
+    },
+    setNoteMode: (on) => {
+      noteMode = on;
+      canvas.style.cursor = on ? "crosshair" : "grab";
+    },
   };
 }

@@ -18,6 +18,22 @@ export const OPENINGS: readonly Opening[] = [
   { side: "west", kind: "door", from: 0.56, to: 0.72 },
 ];
 
+/** A window that can be opened or covered by a curtain. */
+export type WindowOpening = Opening & { kind: "window"; key: string };
+
+/**
+ * The three windows, each with a stable key such as `north:0.12`. The key is an
+ * opening's side plus its start fraction, so it never moves when another window
+ * is added above it in the list.
+ */
+export const WINDOWS: readonly WindowOpening[] = OPENINGS.filter(
+  (opening): opening is Opening & { kind: "window" } => opening.kind === "window",
+).map((opening) => ({ ...opening, key: `${opening.side}:${opening.from}` }));
+
+/** Window height on the wall, in pixels above the floor line. */
+export const WINDOW_SILL = 44;
+export const WINDOW_TOP = 88;
+
 /** Which back wall a cell belongs to, if any. Row 0 is the north wall, column 0 the west. */
 export function wallSideFor(cellX: number, cellY: number): WallSide | null {
   if (cellY === 0) return "north";

@@ -1680,7 +1680,7 @@
         1
       ],
       "layer": "wall",
-      "interaction": "none",
+      "interaction": "info",
       "flip": false,
       "recolor": [],
       "rotations": [
@@ -1704,7 +1704,7 @@
         1
       ],
       "layer": "wall",
-      "interaction": "none",
+      "interaction": "info",
       "flip": false,
       "recolor": [],
       "rotations": [
@@ -1728,7 +1728,7 @@
         1
       ],
       "layer": "floor",
-      "interaction": "none",
+      "interaction": "info",
       "flip": true,
       "recolor": [],
       "rotations": [
@@ -1755,7 +1755,7 @@
         1
       ],
       "layer": "wall",
-      "interaction": "none",
+      "interaction": "info",
       "flip": true,
       "recolor": [],
       "rotations": [
@@ -1779,7 +1779,7 @@
         1
       ],
       "layer": "wall",
-      "interaction": "none",
+      "interaction": "info",
       "flip": true,
       "recolor": [],
       "rotations": [
@@ -1803,7 +1803,7 @@
         1
       ],
       "layer": "wall",
-      "interaction": "none",
+      "interaction": "info",
       "flip": false,
       "recolor": [],
       "rotations": [
@@ -1827,7 +1827,7 @@
         1
       ],
       "layer": "wall",
-      "interaction": "none",
+      "interaction": "info",
       "flip": true,
       "recolor": [],
       "rotations": [
