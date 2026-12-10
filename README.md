@@ -778,7 +778,7 @@ is unchanged. Attribution is in the app under the canvas and in
   night.
 - **Wall pieces (7).** A tap on a banner, a mirror, the wall shelf, the clock or the hanging plant
   shows one calm line of text about it.
-- **Everything else does nothing.** 55 of the 76 catalogue pieces have `"interaction": "none"`
+- **Everything else does nothing.** 57 of the 76 catalogue pieces have `"interaction": "none"`
   (beds, sofas, tables, rugs, plants, kitchen things and so on). A tap on one of them walks the
   character there instead of inventing a behaviour. **There is no computer or screen piece at
   all** — the `electronics` category is still empty because no free sprite was found — so the
