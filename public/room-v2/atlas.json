@@ -1,0 +1,479 @@
+{
+"image": "atlas.png",
+"frames": {
+"cupboard.tall": [
+2,
+2,
+43,
+80
+],
+"bookshelf.wide": [
+47,
+2,
+50,
+79
+],
+"kitchen.stove.wood": [
+99,
+2,
+46,
+75
+],
+"shelf.plant": [
+147,
+2,
+30,
+74
+],
+"wardrobe.brown": [
+179,
+2,
+34,
+71
+],
+"kitchen.oven.stone": [
+215,
+2,
+74,
+69
+],
+"wardrobe.white": [
+291,
+2,
+30,
+69
+],
+"bookshelf.tall": [
+323,
+2,
+30,
+69
+],
+"cabinet.dark": [
+355,
+2,
+30,
+69
+],
+"bed.plum.double": [
+387,
+2,
+76,
+62
+],
+"kitchen.fireplace": [
+465,
+2,
+38,
+61
+],
+"wall.banner.gold": [
+505,
+2,
+16,
+60
+],
+"wall.banner.red": [
+523,
+2,
+16,
+60
+],
+"rug.cottage": [
+541,
+2,
+74,
+59
+],
+"bed.cottage.brass": [
+617,
+2,
+53,
+58
+],
+"bookshelf.wood": [
+672,
+2,
+64,
+57
+],
+"coffee.table.long": [
+738,
+2,
+68,
+55
+],
+"bed.teal.single": [
+808,
+2,
+58,
+55
+],
+"rug.cream.big": [
+868,
+2,
+105,
+54
+],
+"rug.rose.big": [
+2,
+84,
+105,
+54
+],
+"wardrobe.glass": [
+109,
+84,
+34,
+54
+],
+"wardrobe.wood": [
+145,
+84,
+34,
+54
+],
+"bed.plum.single": [
+181,
+84,
+58,
+53
+],
+"bed.grey.single": [
+241,
+84,
+58,
+53
+],
+"kitchen.brick.stove": [
+301,
+84,
+37,
+51
+],
+"wall.mirror.tall": [
+340,
+84,
+23,
+49
+],
+"rug.striped": [
+365,
+84,
+93,
+48
+],
+"rug.rose.plain": [
+460,
+84,
+93,
+48
+],
+"decor.clock.floor": [
+555,
+84,
+23,
+48
+],
+"rug.pattern.red": [
+580,
+84,
+91,
+47
+],
+"bed.hawk.green": [
+673,
+84,
+57,
+45
+],
+"bed.hawk.red": [
+732,
+84,
+57,
+45
+],
+"sofa.red": [
+791,
+84,
+51,
+45
+],
+"sofa.dark": [
+844,
+84,
+51,
+45
+],
+"coffee.table": [
+897,
+84,
+48,
+45
+],
+"rug.cream.small": [
+2,
+140,
+88,
+44
+],
+"rug.rose.small": [
+92,
+140,
+88,
+44
+],
+"plant.flowers": [
+182,
+140,
+32,
+44
+],
+"table.cloth": [
+216,
+140,
+57,
+42
+],
+"desk.wood": [
+275,
+140,
+50,
+42
+],
+"dresser.tall": [
+327,
+140,
+36,
+41
+],
+"wall.hanging.plant": [
+365,
+140,
+15,
+41
+],
+"chair.plain": [
+382,
+140,
+21,
+40
+],
+"plant.flower.small": [
+405,
+140,
+20,
+40
+],
+"shelf.small": [
+427,
+140,
+28,
+38
+],
+"wall.mirror.gold": [
+457,
+140,
+24,
+38
+],
+"plant.hedge": [
+483,
+140,
+55,
+37
+],
+"plant.topiary": [
+540,
+140,
+37,
+36
+],
+"chair.wood": [
+579,
+140,
+21,
+36
+],
+"plant.green": [
+602,
+140,
+23,
+35
+],
+"low.table": [
+627,
+140,
+44,
+34
+],
+"table.round": [
+673,
+140,
+51,
+33
+],
+"table.glass": [
+726,
+140,
+51,
+33
+],
+"table.oval": [
+779,
+140,
+51,
+33
+],
+"dresser.low": [
+832,
+140,
+36,
+33
+],
+"kitchen.washstand": [
+870,
+140,
+36,
+33
+],
+"plant.leafy": [
+908,
+140,
+20,
+33
+],
+"nightstand.drawers": [
+930,
+140,
+24,
+31
+],
+"chair.slim": [
+956,
+140,
+20,
+31
+],
+"dresser.cottage": [
+978,
+140,
+36,
+30
+],
+"nightstand.wood": [
+2,
+186,
+24,
+30
+],
+"lamp.table": [
+28,
+186,
+14,
+29
+],
+"decor.vase": [
+44,
+186,
+21,
+26
+],
+"plant.sprig": [
+67,
+186,
+15,
+26
+],
+"stool.cottage": [
+84,
+186,
+17,
+25
+],
+"decor.books": [
+103,
+186,
+19,
+23
+],
+"decor.bucket": [
+124,
+186,
+18,
+23
+],
+"lamp.lantern": [
+144,
+186,
+14,
+23
+],
+"wall.shelf.jars": [
+160,
+186,
+32,
+22
+],
+"decor.cart": [
+194,
+186,
+30,
+20
+],
+"side.table.small": [
+226,
+186,
+17,
+19
+],
+"wall.clock": [
+245,
+186,
+16,
+19
+],
+"side.table": [
+263,
+186,
+18,
+18
+],
+"floor.wood": [
+283,
+186,
+32,
+16
+],
+"floor.wood.dark": [
+317,
+186,
+32,
+16
+],
+"floor.stone": [
+351,
+186,
+32,
+16
+],
+"decor.basket": [
+385,
+186,
+17,
+16
+],
+"decor.bowls": [
+404,
+186,
+20,
+15
+],
+"decor.duck": [
+426,
+186,
+18,
+12
+]
+}
+}

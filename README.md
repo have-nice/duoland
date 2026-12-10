@@ -549,3 +549,70 @@ accounts were deleted afterwards, leaving the live database empty.
 - Rotation was verified for wall art and furniture in the UI; a rotated rug keeps its
   ellipse shadow direction, which is cosmetic only.
 - Browser zoom and very small phones (< 360 px) were not checked.
+
+## 14. Our Room V2 — real art and the first furnished room
+
+`/room-v2` is the new isometric dollhouse. It is reachable by URL only and does not touch the
+Milestone 3 room (`/room`, `components/room/*`, `lib/room.ts`, `rooms`, `room_items`,
+`room_notes` are unchanged). There is no editing, no saving, no characters and no notes yet.
+
+### Free art packs
+
+| Pack | Author | Licence | Attribution | Source |
+| --- | --- | --- | --- | --- |
+| Pixel house furniture | hooded crow (sweeetpotato) | CC-BY 4.0 | Required | <https://opengameart.org/content/pixel-house-furniture> |
+| Isometric Furniture and Walls | hawkbirdtree | CC0 1.0 | Not required | <https://opengameart.org/content/isometric-furniture-and-walls> |
+| cottage core bedroom furniture set | Pixelandbeans | CC-BY 4.0 | Required | <https://opengameart.org/content/cottage-core-bedroom-furniture-set> |
+
+The two CC-BY attributions are shown in the app under the room and in
+[`features/room-v2/assets/CREDITS.md`](features/room-v2/assets/CREDITS.md), which also lists the
+packs that were rejected (GPL 3.0, 3D renders, too thin) and what is still missing.
+
+### The catalogue
+
+76 items across the twelve categories. Counts: bedroom 16, living room 9, tables and chairs 6,
+office and computers 1, storage and bookshelves 7, plants and flowers 7, lamps and lighting 2,
+rugs and carpets 8, wall decorations 7, kitchen 5, decorative objects 8, and **electronics 0**.
+No free isometric pixel-art TV, monitor or radio was found, so that category is left empty with
+an integration point instead of a fake sprite.
+
+`features/room-v2/assets/catalogue.json` is the single source of truth. Every entry carries the
+catalogue key the database will store, its name, category, artist pack, sheet, pixel rect,
+footprint in cells, layer (floor / rug / wall), whether it may be flipped, its recolour slots
+and its future interaction (`light` for lamps and stoves, `toggle` for cupboards).
+
+### How the art is built
+
+```
+python3 scripts/room-v2-build-atlas.py     # crops the packs -> public/room-v2/atlas.png + atlas.json
+python3 scripts/room-v2-preview.py         # renders the room offscreen to tmp-art/room-preview.png
+```
+
+Both are development tools, not app dependencies: the site only loads the finished atlas. They
+need Pillow. The source sheets stay next to their credit in `public/room-v2/source/<pack>/`.
+
+Each room cell is 32 x 16 px and one art pixel is one world unit, so sprites are never scaled
+and stay sharp. The floor is the pack's wood plank tile; walls, skirting, windows and the
+doorway are drawn in code (`engine/room-scene.ts`).
+
+### What the room looks like now
+
+A 24 x 24 dollhouse with two back walls, a dado rail, baseboards, thick wall tops, three lit
+windows and a doorway. Along the walls: wardrobes, bookcases, cupboards, beds, a desk, a
+stove, an oven and a fireplace. In the middle: a red sofa on a patterned rug with a coffee
+table, a dining table with four chairs, a reading corner, and a kitchen table. Eight rugs, seven
+potted plants and the wall banners, mirrors, clock and shelves fill the rest. Highly detailed
+pixel art, warm browns and creams, painted in isometric depth order (wall art behind, rugs
+under, furniture sorted by the front cell of its footprint).
+
+The old code-drawn blocks are still in `engine/placeholder-atlas.ts` + `engine/placeholder-scene.ts`
+behind `USE_PLACEHOLDER_ART` in `features/room-v2/assets/manifest.ts`. It is `false`: the
+default view always uses the real packs.
+
+### Not verified
+
+- **The canvas was not seen rendering in a browser.** The cloud browser cannot run WebGL (a
+  bare Pixi `Application.init` hangs there too), so the room was checked by rendering it
+  offscreen with `scripts/room-v2-preview.py` — same atlas, same placements, same depth rule —
+  and by looking at that PNG. The live Pixi render, the camera fit and the pointer controls
+  still need a real browser.

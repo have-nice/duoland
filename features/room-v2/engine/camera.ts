@@ -11,7 +11,9 @@ import { clamp } from "./iso";
 
 export type Rect = { x: number; y: number; width: number; height: number };
 
-export const MIN_ZOOM = 0.25;
+// The whole house must fit on a phone, and a 24 x 24 room at 64 px tiles is
+// wide, so the floor of the zoom range has to go this low.
+export const MIN_ZOOM = 0.12;
 export const MAX_ZOOM = 4;
 /** A little air around the dollhouse when it is fitted to the screen. */
 const FIT_MARGIN = 0.94;

@@ -1,0 +1,1717 @@
+{
+  "note": "Source of truth for the Our Room V2 furniture catalogue. Sprites stay as static files; the database stores only these keys. Each entry names the artist pack, the sheet and the pixel rect inside it, plus the footprint in 24x24 cells (one cell is 64x32 px of art) and how the piece behaves when clicked.",
+  "packs": {
+    "hoodedcrow": {
+      "name": "Pixel house furniture",
+      "author": "hooded crow (sweeetpotato)",
+      "url": "https://opengameart.org/content/pixel-house-furniture",
+      "licence": "CC-BY 4.0"
+    },
+    "hawkbirdtree": {
+      "name": "Isometric Furniture and Walls",
+      "author": "hawkbirdtree",
+      "url": "https://opengameart.org/content/isometric-furniture-and-walls",
+      "licence": "CC0 1.0"
+    },
+    "pixelandbeans": {
+      "name": "cottage core bedroom furniture set",
+      "author": "Pixelandbeans",
+      "url": "https://opengameart.org/content/cottage-core-bedroom-furniture-set",
+      "licence": "CC-BY 4.0"
+    }
+  },
+  "sheets": {
+    "hc.beds": "public/room-v2/source/hoodedcrow/beds.png",
+    "hc.nightstands": "public/room-v2/source/hoodedcrow/nightstand_and_closets.png",
+    "hc.carpets": "public/room-v2/source/hoodedcrow/carpets.png",
+    "hc.props": "public/room-v2/source/hoodedcrow/house_props.png",
+    "hc.assets": "public/room-v2/source/hoodedcrow/house_asstes.png",
+    "hc.kitchen": "public/room-v2/source/hoodedcrow/kitchen_asstes.png",
+    "hc.tiles": "public/room-v2/source/hoodedcrow/tiles_s.png",
+    "hawk": "public/room-v2/source/hawkbirdtree/furnitureandwalls.png",
+    "cottage": "public/room-v2/source/pixelandbeans/cottage_core.png"
+  },
+  "tiles": {
+    "floor.wood": {
+      "pack": "hoodedcrow",
+      "sheet": "hc.tiles",
+      "rect": [
+        117,
+        107,
+        64,
+        32
+      ],
+      "scale": 0.5,
+      "brighten": 1.14
+    },
+    "floor.wood.dark": {
+      "pack": "hoodedcrow",
+      "sheet": "hc.tiles",
+      "rect": [
+        119,
+        153,
+        64,
+        32
+      ],
+      "scale": 0.5,
+      "brighten": 1.2
+    },
+    "floor.stone": {
+      "pack": "hoodedcrow",
+      "sheet": "hc.tiles",
+      "rect": [
+        117,
+        64,
+        64,
+        32
+      ],
+      "scale": 0.5
+    }
+  },
+  "items": [
+    {
+      "key": "bed.plum.double",
+      "name": "Plum double bed",
+      "category": "bedroom",
+      "pack": "hoodedcrow",
+      "sheet": "hc.beds",
+      "rect": [
+        9,
+        64,
+        76,
+        62
+      ],
+      "footprint": [
+        3,
+        2
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "blanket"
+      ]
+    },
+    {
+      "key": "bed.teal.single",
+      "name": "Teal single bed",
+      "category": "bedroom",
+      "pack": "hoodedcrow",
+      "sheet": "hc.beds",
+      "rect": [
+        71,
+        9,
+        58,
+        55
+      ],
+      "footprint": [
+        2,
+        2
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "blanket"
+      ]
+    },
+    {
+      "key": "bed.plum.single",
+      "name": "Plum single bed",
+      "category": "bedroom",
+      "pack": "hoodedcrow",
+      "sheet": "hc.beds",
+      "rect": [
+        127,
+        69,
+        58,
+        53
+      ],
+      "footprint": [
+        2,
+        2
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "blanket"
+      ]
+    },
+    {
+      "key": "bed.grey.single",
+      "name": "Grey single bed",
+      "category": "bedroom",
+      "pack": "hoodedcrow",
+      "sheet": "hc.beds",
+      "rect": [
+        126,
+        140,
+        58,
+        53
+      ],
+      "footprint": [
+        2,
+        2
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "blanket"
+      ]
+    },
+    {
+      "key": "bed.cottage.brass",
+      "name": "Brass cottage bed",
+      "category": "bedroom",
+      "pack": "pixelandbeans",
+      "sheet": "cottage",
+      "rect": [
+        0,
+        5,
+        53,
+        58
+      ],
+      "footprint": [
+        1,
+        2
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "quilt"
+      ]
+    },
+    {
+      "key": "bed.hawk.green",
+      "name": "Green guest bed",
+      "category": "bedroom",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        164,
+        202,
+        57,
+        45
+      ],
+      "footprint": [
+        3,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "blanket"
+      ]
+    },
+    {
+      "key": "bed.hawk.red",
+      "name": "Red guest bed",
+      "category": "bedroom",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        3,
+        265,
+        57,
+        45
+      ],
+      "footprint": [
+        3,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "blanket"
+      ]
+    },
+    {
+      "key": "nightstand.wood",
+      "name": "Wood nightstand",
+      "category": "bedroom",
+      "pack": "hoodedcrow",
+      "sheet": "hc.nightstands",
+      "rect": [
+        168,
+        10,
+        24,
+        30
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "nightstand.drawers",
+      "name": "Two-drawer nightstand",
+      "category": "bedroom",
+      "pack": "hoodedcrow",
+      "sheet": "hc.nightstands",
+      "rect": [
+        135,
+        54,
+        24,
+        31
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "dresser.low",
+      "name": "Low dresser",
+      "category": "bedroom",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        45,
+        143,
+        36,
+        33
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "dresser.tall",
+      "name": "Tall chest of drawers",
+      "category": "bedroom",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        172,
+        139,
+        36,
+        41
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "dresser.cottage",
+      "name": "Rosewood dresser",
+      "category": "bedroom",
+      "pack": "pixelandbeans",
+      "sheet": "cottage",
+      "rect": [
+        190,
+        31,
+        36,
+        30
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "wardrobe.brown",
+      "name": "Brown wardrobe",
+      "category": "bedroom",
+      "pack": "hoodedcrow",
+      "sheet": "hc.nightstands",
+      "rect": [
+        119,
+        108,
+        34,
+        71
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "toggle",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "wardrobe.white",
+      "name": "White closet",
+      "category": "bedroom",
+      "pack": "hoodedcrow",
+      "sheet": "hc.nightstands",
+      "rect": [
+        84,
+        5,
+        30,
+        69
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "toggle",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "wardrobe.glass",
+      "name": "Glass-door wardrobe",
+      "category": "bedroom",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        270,
+        133,
+        34,
+        54
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "toggle",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "wardrobe.wood",
+      "name": "Wood armoire",
+      "category": "bedroom",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        110,
+        133,
+        34,
+        54
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "toggle",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "sofa.red",
+      "name": "Red sofa",
+      "category": "living-room",
+      "pack": "hoodedcrow",
+      "sheet": "hc.assets",
+      "rect": [
+        140,
+        58,
+        51,
+        45
+      ],
+      "footprint": [
+        2,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "upholstery"
+      ]
+    },
+    {
+      "key": "sofa.dark",
+      "name": "Dark sofa",
+      "category": "living-room",
+      "pack": "hoodedcrow",
+      "sheet": "hc.assets",
+      "rect": [
+        65,
+        9,
+        51,
+        45
+      ],
+      "footprint": [
+        2,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "upholstery"
+      ]
+    },
+    {
+      "key": "chair.wood",
+      "name": "Wood chair",
+      "category": "living-room",
+      "pack": "hoodedcrow",
+      "sheet": "hc.assets",
+      "rect": [
+        5,
+        6,
+        21,
+        36
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "chair.plain",
+      "name": "Plain chair",
+      "category": "living-room",
+      "pack": "hoodedcrow",
+      "sheet": "hc.assets",
+      "rect": [
+        5,
+        50,
+        21,
+        40
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "chair.slim",
+      "name": "Slim chair",
+      "category": "living-room",
+      "pack": "hoodedcrow",
+      "sheet": "hc.assets",
+      "rect": [
+        29,
+        11,
+        20,
+        31
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "coffee.table",
+      "name": "Coffee table",
+      "category": "living-room",
+      "pack": "hoodedcrow",
+      "sheet": "hc.assets",
+      "rect": [
+        65,
+        152,
+        48,
+        45
+      ],
+      "footprint": [
+        2,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "coffee.table.long",
+      "name": "Long low table",
+      "category": "living-room",
+      "pack": "hoodedcrow",
+      "sheet": "hc.assets",
+      "rect": [
+        127,
+        143,
+        68,
+        55
+      ],
+      "footprint": [
+        2,
+        2
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "low.table",
+      "name": "Low side bench",
+      "category": "living-room",
+      "pack": "hoodedcrow",
+      "sheet": "hc.assets",
+      "rect": [
+        7,
+        158,
+        44,
+        34
+      ],
+      "footprint": [
+        2,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "decor.cart",
+      "name": "Wooden hand cart",
+      "category": "decorative-objects",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        129,
+        358,
+        30,
+        20
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "stool.cottage",
+      "name": "Cottage stool",
+      "category": "living-room",
+      "pack": "pixelandbeans",
+      "sheet": "cottage",
+      "rect": [
+        136,
+        34,
+        17,
+        25
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "table.round",
+      "name": "Round dining table",
+      "category": "tables-and-chairs",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        198,
+        273,
+        51,
+        33
+      ],
+      "footprint": [
+        2,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": false,
+      "recolor": []
+    },
+    {
+      "key": "table.glass",
+      "name": "Glass-top table",
+      "category": "tables-and-chairs",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        262,
+        273,
+        51,
+        33
+      ],
+      "footprint": [
+        2,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": false,
+      "recolor": []
+    },
+    {
+      "key": "table.cloth",
+      "name": "Cloth-covered table",
+      "category": "tables-and-chairs",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        129,
+        399,
+        57,
+        42
+      ],
+      "footprint": [
+        3,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "cloth"
+      ]
+    },
+    {
+      "key": "table.oval",
+      "name": "Oval table",
+      "category": "tables-and-chairs",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        69,
+        273,
+        51,
+        33
+      ],
+      "footprint": [
+        2,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": false,
+      "recolor": []
+    },
+    {
+      "key": "side.table",
+      "name": "Small round side table",
+      "category": "tables-and-chairs",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        294,
+        199,
+        18,
+        18
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": false,
+      "recolor": []
+    },
+    {
+      "key": "side.table.small",
+      "name": "Tiny plant table",
+      "category": "tables-and-chairs",
+      "pack": "hoodedcrow",
+      "sheet": "hc.assets",
+      "rect": [
+        17,
+        109,
+        17,
+        19
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": false,
+      "recolor": []
+    },
+    {
+      "key": "desk.wood",
+      "name": "Wooden desk",
+      "category": "office-and-computers",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        198,
+        12,
+        50,
+        42
+      ],
+      "footprint": [
+        2,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "bookshelf.wide",
+      "name": "Wide bookcase",
+      "category": "storage-and-bookshelves",
+      "pack": "hoodedcrow",
+      "sheet": "hc.nightstands",
+      "rect": [
+        15,
+        8,
+        50,
+        79
+      ],
+      "footprint": [
+        1,
+        2
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "bookshelf.tall",
+      "name": "Tall narrow bookcase",
+      "category": "storage-and-bookshelves",
+      "pack": "hoodedcrow",
+      "sheet": "hc.nightstands",
+      "rect": [
+        72,
+        110,
+        30,
+        69
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "bookshelf.wood",
+      "name": "Wooden bookshelf",
+      "category": "storage-and-bookshelves",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        128,
+        3,
+        64,
+        57
+      ],
+      "footprint": [
+        2,
+        2
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "cabinet.dark",
+      "name": "Dark cabinet",
+      "category": "storage-and-bookshelves",
+      "pack": "hoodedcrow",
+      "sheet": "hc.nightstands",
+      "rect": [
+        20,
+        111,
+        30,
+        69
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "toggle",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "cupboard.tall",
+      "name": "Tall kitchen cupboard",
+      "category": "storage-and-bookshelves",
+      "pack": "hoodedcrow",
+      "sheet": "hc.kitchen",
+      "rect": [
+        101,
+        0,
+        43,
+        80
+      ],
+      "footprint": [
+        1,
+        2
+      ],
+      "layer": "floor",
+      "interaction": "toggle",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "shelf.plant",
+      "name": "Plant shelf",
+      "category": "storage-and-bookshelves",
+      "pack": "hoodedcrow",
+      "sheet": "hc.kitchen",
+      "rect": [
+        162,
+        8,
+        30,
+        74
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "shelf.small",
+      "name": "Small open shelf",
+      "category": "storage-and-bookshelves",
+      "pack": "hoodedcrow",
+      "sheet": "hc.nightstands",
+      "rect": [
+        164,
+        98,
+        28,
+        38
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "plant.green",
+      "name": "Green house plant",
+      "category": "plants-and-flowers",
+      "pack": "hoodedcrow",
+      "sheet": "hc.props",
+      "rect": [
+        137,
+        119,
+        23,
+        35
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "leaves"
+      ]
+    },
+    {
+      "key": "plant.leafy",
+      "name": "Leafy plant",
+      "category": "plants-and-flowers",
+      "pack": "hoodedcrow",
+      "sheet": "hc.props",
+      "rect": [
+        166,
+        121,
+        20,
+        33
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "leaves"
+      ]
+    },
+    {
+      "key": "plant.flowers",
+      "name": "Flowering pot",
+      "category": "plants-and-flowers",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        256,
+        394,
+        32,
+        44
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "petals"
+      ]
+    },
+    {
+      "key": "plant.flower.small",
+      "name": "Small flower pot",
+      "category": "plants-and-flowers",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        295,
+        333,
+        20,
+        40
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "petals"
+      ]
+    },
+    {
+      "key": "plant.sprig",
+      "name": "Sprig in a pot",
+      "category": "plants-and-flowers",
+      "pack": "hoodedcrow",
+      "sheet": "hc.props",
+      "rect": [
+        83,
+        163,
+        15,
+        26
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "plant.topiary",
+      "name": "Topiary in a pot",
+      "category": "plants-and-flowers",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        108,
+        463,
+        37,
+        36
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "plant.hedge",
+      "name": "Small hedge",
+      "category": "plants-and-flowers",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        163,
+        460,
+        55,
+        37
+      ],
+      "footprint": [
+        2,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "lamp.table",
+      "name": "Table lamp",
+      "category": "lamps-and-lighting",
+      "pack": "pixelandbeans",
+      "sheet": "cottage",
+      "rect": [
+        192,
+        1,
+        14,
+        29
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "light",
+      "flip": true,
+      "recolor": [
+        "shade"
+      ]
+    },
+    {
+      "key": "lamp.lantern",
+      "name": "Small lantern",
+      "category": "lamps-and-lighting",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        265,
+        196,
+        14,
+        23
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "light",
+      "flip": true,
+      "recolor": [
+        "glass"
+      ]
+    },
+    {
+      "key": "rug.cream.big",
+      "name": "Cream patterned rug",
+      "category": "rugs-and-carpets",
+      "pack": "hoodedcrow",
+      "sheet": "hc.carpets",
+      "rect": [
+        91,
+        4,
+        105,
+        54
+      ],
+      "footprint": [
+        4,
+        2
+      ],
+      "layer": "rug",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "weave"
+      ]
+    },
+    {
+      "key": "rug.cream.small",
+      "name": "Small cream rug",
+      "category": "rugs-and-carpets",
+      "pack": "hoodedcrow",
+      "sheet": "hc.carpets",
+      "rect": [
+        10,
+        49,
+        88,
+        44
+      ],
+      "footprint": [
+        4,
+        2
+      ],
+      "layer": "rug",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "weave"
+      ]
+    },
+    {
+      "key": "rug.rose.big",
+      "name": "Rose patterned rug",
+      "category": "rugs-and-carpets",
+      "pack": "hoodedcrow",
+      "sheet": "hc.carpets",
+      "rect": [
+        89,
+        84,
+        105,
+        54
+      ],
+      "footprint": [
+        4,
+        2
+      ],
+      "layer": "rug",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "weave"
+      ]
+    },
+    {
+      "key": "rug.rose.small",
+      "name": "Small rose rug",
+      "category": "rugs-and-carpets",
+      "pack": "hoodedcrow",
+      "sheet": "hc.carpets",
+      "rect": [
+        6,
+        110,
+        88,
+        44
+      ],
+      "footprint": [
+        4,
+        2
+      ],
+      "layer": "rug",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "weave"
+      ]
+    },
+    {
+      "key": "rug.striped",
+      "name": "Striped rug",
+      "category": "rugs-and-carpets",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        1,
+        584,
+        93,
+        48
+      ],
+      "footprint": [
+        4,
+        2
+      ],
+      "layer": "rug",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "stripe"
+      ]
+    },
+    {
+      "key": "rug.rose.plain",
+      "name": "Plain rose rug",
+      "category": "rugs-and-carpets",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        97,
+        584,
+        93,
+        48
+      ],
+      "footprint": [
+        4,
+        2
+      ],
+      "layer": "rug",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "dye"
+      ]
+    },
+    {
+      "key": "rug.pattern.red",
+      "name": "Red patterned rug",
+      "category": "rugs-and-carpets",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        193,
+        585,
+        91,
+        47
+      ],
+      "footprint": [
+        4,
+        2
+      ],
+      "layer": "rug",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "dye"
+      ]
+    },
+    {
+      "key": "rug.cottage",
+      "name": "Lace cottage rug",
+      "category": "rugs-and-carpets",
+      "pack": "pixelandbeans",
+      "sheet": "cottage",
+      "rect": [
+        241,
+        4,
+        74,
+        59
+      ],
+      "footprint": [
+        3,
+        2
+      ],
+      "layer": "rug",
+      "interaction": "none",
+      "flip": true,
+      "recolor": [
+        "lace"
+      ]
+    },
+    {
+      "key": "wall.banner.gold",
+      "name": "Gold wall banner",
+      "category": "wall-decorations",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        136,
+        64,
+        16,
+        60
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "wall",
+      "interaction": "none",
+      "flip": false,
+      "recolor": []
+    },
+    {
+      "key": "wall.banner.red",
+      "name": "Red wall banner",
+      "category": "wall-decorations",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        168,
+        64,
+        16,
+        60
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "wall",
+      "interaction": "none",
+      "flip": false,
+      "recolor": []
+    },
+    {
+      "key": "wall.mirror.tall",
+      "name": "Standing mirror",
+      "category": "wall-decorations",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        4,
+        200,
+        23,
+        49
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "wall.mirror.gold",
+      "name": "Gold framed mirror",
+      "category": "wall-decorations",
+      "pack": "pixelandbeans",
+      "sheet": "cottage",
+      "rect": [
+        108,
+        4,
+        24,
+        38
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "wall",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "wall.shelf.jars",
+      "name": "Wall shelf with jars",
+      "category": "wall-decorations",
+      "pack": "pixelandbeans",
+      "sheet": "cottage",
+      "rect": [
+        144,
+        10,
+        32,
+        22
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "wall",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "wall.clock",
+      "name": "Wall clock",
+      "category": "wall-decorations",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        136,
+        231,
+        16,
+        19
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "wall",
+      "interaction": "none",
+      "flip": false,
+      "recolor": []
+    },
+    {
+      "key": "wall.hanging.plant",
+      "name": "Hanging plant",
+      "category": "wall-decorations",
+      "pack": "pixelandbeans",
+      "sheet": "cottage",
+      "rect": [
+        90,
+        3,
+        15,
+        41
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "wall",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "kitchen.stove.wood",
+      "name": "Wood stove",
+      "category": "kitchen",
+      "pack": "hoodedcrow",
+      "sheet": "hc.kitchen",
+      "rect": [
+        20,
+        115,
+        46,
+        75
+      ],
+      "footprint": [
+        1,
+        2
+      ],
+      "layer": "floor",
+      "interaction": "light",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "kitchen.oven.stone",
+      "name": "Stone oven",
+      "category": "kitchen",
+      "pack": "hoodedcrow",
+      "sheet": "hc.kitchen",
+      "rect": [
+        93,
+        128,
+        74,
+        69
+      ],
+      "footprint": [
+        3,
+        2
+      ],
+      "layer": "floor",
+      "interaction": "light",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "kitchen.fireplace",
+      "name": "Brick fireplace",
+      "category": "kitchen",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        13,
+        513,
+        38,
+        61
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "light",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "kitchen.brick.stove",
+      "name": "Built-in brick stove",
+      "category": "kitchen",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        205,
+        325,
+        37,
+        51
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "light",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "kitchen.washstand",
+      "name": "Wash stand",
+      "category": "kitchen",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        77,
+        338,
+        36,
+        33
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "decor.vase",
+      "name": "Vase",
+      "category": "decorative-objects",
+      "pack": "hoodedcrow",
+      "sheet": "hc.props",
+      "rect": [
+        4,
+        106,
+        21,
+        26
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "decor.bowls",
+      "name": "Stack of bowls",
+      "category": "decorative-objects",
+      "pack": "hoodedcrow",
+      "sheet": "hc.props",
+      "rect": [
+        28,
+        142,
+        20,
+        15
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "decor.basket",
+      "name": "Woven basket",
+      "category": "decorative-objects",
+      "pack": "hoodedcrow",
+      "sheet": "hc.props",
+      "rect": [
+        18,
+        181,
+        17,
+        16
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "decor.books",
+      "name": "Stack of books",
+      "category": "decorative-objects",
+      "pack": "pixelandbeans",
+      "sheet": "cottage",
+      "rect": [
+        158,
+        35,
+        19,
+        23
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "decor.duck",
+      "name": "Brass duck",
+      "category": "decorative-objects",
+      "pack": "pixelandbeans",
+      "sheet": "cottage",
+      "rect": [
+        207,
+        18,
+        18,
+        12
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "decor.clock.floor",
+      "name": "Long-case clock",
+      "category": "decorative-objects",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        101,
+        200,
+        23,
+        48
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    },
+    {
+      "key": "decor.bucket",
+      "name": "Wooden bucket",
+      "category": "decorative-objects",
+      "pack": "hawkbirdtree",
+      "sheet": "hawk",
+      "rect": [
+        7,
+        133,
+        18,
+        23
+      ],
+      "footprint": [
+        1,
+        1
+      ],
+      "layer": "floor",
+      "interaction": "none",
+      "flip": true,
+      "recolor": []
+    }
+  ]
+}

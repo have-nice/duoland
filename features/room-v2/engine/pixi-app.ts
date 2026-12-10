@@ -6,11 +6,14 @@
  */
 import { Application } from "pixi.js";
 
+import { INITIAL_LAYOUT } from "../assets/layout";
+import { USE_PLACEHOLDER_ART, loadAtlas } from "../assets/manifest";
 import { IsoCamera } from "./camera";
 import { roomBounds, screenToGrid } from "./iso";
 import { PALETTE } from "./palette";
-import { attachCameraControls } from "./pointer";
+import { PlaceholderScene } from "./placeholder-scene";
 import { createPlaceholderAtlas } from "./placeholder-atlas";
+import { attachCameraControls } from "./pointer";
 import { RoomScene } from "./room-scene";
 
 export type RoomV2Handle = {
@@ -22,21 +25,55 @@ export type RoomV2Handle = {
   cellAt: (screenX: number, screenY: number) => { x: number; y: number };
 };
 
+/** How long the renderer may take to come up before we give up. */
+const INIT_TIMEOUT_MS = 8000;
+
 function targetPixelRatio(): number {
   // The browser's own zoom is already handled by CSS; 2x keeps sprites crisp
   // on a retina phone without a 3x fill rate cost.
   return Math.min(window.devicePixelRatio || 1, 2);
 }
 
+async function initRenderer(app: Application): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("The room canvas did not start in 8 seconds.")),
+      INIT_TIMEOUT_MS,
+    );
+  });
+
+  try {
+    await Promise.race([
+      app.init({
+        background: PALETTE.void,
+        antialias: false,
+        autoDensity: true,
+        resolution: targetPixelRatio(),
+        roundPixels: true,
+        // WebGL only: on a headless or software-GL browser a WebGPU adapter
+        // request can hang instead of failing, and the whole tab with it.
+        preference: "webgl",
+        powerPreference: "high-performance",
+        failIfMajorPerformanceCaveat: false,
+      }),
+      timeout,
+    ]);
+  } catch (cause) {
+    try {
+      app.destroy({ removeView: true }, { children: true });
+    } catch {
+      // A half-built renderer may refuse to destroy; the canvas is dropped anyway.
+    }
+    throw cause;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function mountRoomV2(host: HTMLElement): Promise<RoomV2Handle> {
   const app = new Application();
-  await app.init({
-    background: PALETTE.void,
-    antialias: false,
-    autoDensity: true,
-    resolution: targetPixelRatio(),
-    roundPixels: true,
-  });
+  await initRenderer(app);
 
   const canvas = app.canvas;
   canvas.style.display = "block";
@@ -45,13 +82,17 @@ export async function mountRoomV2(host: HTMLElement): Promise<RoomV2Handle> {
   canvas.style.touchAction = "none";
   host.appendChild(canvas);
 
-  // The shell is static: draw when the camera or the size changes, not 60
-  // times a second. Animations (lamps, characters) will start the ticker later.
+  // The room is static: draw when the camera or the size changes, not 60 times
+  // a second. Animations (lamps, characters) will start the ticker later.
   app.ticker.stop();
   const render = () => app.render();
 
-  const atlas = createPlaceholderAtlas();
-  const scene = new RoomScene(atlas);
+  let scene: RoomScene | PlaceholderScene;
+  if (USE_PLACEHOLDER_ART) {
+    scene = new PlaceholderScene(createPlaceholderAtlas());
+  } else {
+    scene = new RoomScene(await loadAtlas(), INITIAL_LAYOUT);
+  }
   app.stage.addChild(scene.world);
 
   const camera = new IsoCamera(scene.world, roomBounds(), render);
