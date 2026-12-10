@@ -13,8 +13,10 @@ import {
   isPlacementLegal,
   type PlacedItem,
 } from "../state/room-v2-model";
+import { blockedGrid, findPath, isFree, nearestFreeCell } from "../state/room-v2-path";
 import { IsoCamera } from "./camera";
-import { roomBounds, screenToGrid } from "./iso";
+import type { Facing } from "./character";
+import { GRID_SIZE, roomBounds, screenToGrid } from "./iso";
 import { PALETTE } from "./palette";
 import { createPlaceholderAtlas } from "./placeholder-atlas";
 import { PlaceholderScene } from "./placeholder-scene";
@@ -30,7 +32,19 @@ export type RoomV2Callbacks = {
   onDragPreview: (id: string, cell: DropCell, valid: boolean) => void;
   /** The piece was released; `valid` false means it went back. */
   onDrop: (id: string, cell: DropCell, valid: boolean) => void;
+  /** The owner's character moved; fires about once a frame while walking. */
+  onSelfMove: (state: CharacterPosition) => void;
 };
+
+export type CharacterPosition = { x: number; y: number; facing: Facing; walking: boolean };
+export type CharacterLookInput = { name: string; palette: number };
+
+const SELF_ID = "self";
+const PARTNER_ID = "partner";
+
+function variantOf(palette: number): "a" | "b" {
+  return palette % 2 === 0 ? "a" : "b";
+}
 
 export type RoomV2Handle = {
   destroy: () => void;
@@ -44,6 +58,18 @@ export type RoomV2Handle = {
   setSelection: (id: string | null) => void;
   /** Puts a dragged piece back under its item and drops the highlight. */
   cancelDrag: () => void;
+  /** Creates or renames the owner's character. */
+  setSelf: (look: CharacterLookInput) => void;
+  /** Creates, renames or (with null) removes the partner's character. */
+  setPartner: (look: CharacterLookInput | null) => void;
+  /** Jump the owner's character to a cell, e.g. on load. */
+  placeSelf: (cell: DropCell, facing: Facing) => void;
+  /** Jump the partner's character to a cell, e.g. after a reconnect. */
+  placePartner: (cell: DropCell, facing: Facing) => void;
+  /** Move the partner smoothly to a broadcast cell. */
+  glidePartner: (cell: DropCell, facing: Facing) => void;
+  /** Walk the owner's character to a cell. False when there is no walk. */
+  walkTo: (cell: DropCell) => boolean;
 };
 
 /** How long the renderer may take to come up before we give up. */
@@ -197,6 +223,67 @@ export async function mountRoomV2(
     drag = null;
   };
 
+  /* ------------------------------------------------------------ characters */
+
+  let lastReport: CharacterPosition | null = null;
+
+  const kick = () => {
+    if (!app.ticker.started) app.ticker.start();
+  };
+
+  const reportSelf = (walking: boolean) => {
+    const self = scene?.character(SELF_ID);
+    if (!self) return;
+    const { x, y } = self.position;
+    const facing = self.direction;
+    const previous = lastReport;
+    if (
+      previous &&
+      Math.abs(previous.x - x) < 0.02 &&
+      Math.abs(previous.y - y) < 0.02 &&
+      previous.facing === facing &&
+      previous.walking === walking
+    ) {
+      return;
+    }
+    lastReport = { x, y, facing, walking };
+    callbacks.onSelfMove(lastReport);
+  };
+
+  const tick = () => {
+    const delta = Math.min(0.1, app.ticker.deltaMS / 1000);
+    const moving = scene?.tickCharacters(delta) ?? false;
+    if (!scene) {
+      app.ticker.stop();
+      return;
+    }
+    app.render();
+    reportSelf(moving);
+    if (!moving) app.ticker.stop();
+  };
+  app.ticker.add(tick);
+
+  const walkTo = (cell: DropCell): boolean => {
+    if (!scene || decorate) return false;
+    const self = scene.character(SELF_ID);
+    if (!self) return false;
+
+    const grid = blockedGrid(scene.placedItems());
+    const from = { x: Math.round(self.position.x), y: Math.round(self.position.y) };
+    let goal = { x: Math.round(cell.x), y: Math.round(cell.y) };
+    if (goal.x < 0 || goal.y < 0 || goal.x >= GRID_SIZE || goal.y >= GRID_SIZE) return false;
+    if (!isFree(grid, goal)) {
+      const free = nearestFreeCell(grid, goal);
+      if (!free) return false;
+      goal = free;
+    }
+    const path = findPath(grid, from, goal);
+    if (!path || path.length === 0) return false;
+    self.walk(path);
+    kick();
+    return true;
+  };
+
   const controls = attachCameraControls(canvas, camera, {
     isDecorate: () => decorate,
     pick: (x, y) => {
@@ -209,6 +296,12 @@ export async function mountRoomV2(
     endDrag,
     cancelDrag,
     tap: (id) => callbacks.onSelect(id),
+    walk: (x, y) => {
+      if (!scene || decorate) return;
+      const point = worldPoint(x, y);
+      const cell = screenToGrid(point.x, point.y);
+      walkTo(cell);
+    },
   });
 
   const resize = () => {
@@ -268,8 +361,46 @@ export async function mountRoomV2(
       decorate = on;
       scene?.setDecorate(on);
       if (!on) cancelDrag();
+      // Leaving decorate mode returns characters to normal: nothing to reset
+      // except a walk that decorate mode already blocked.
+      app.render();
     },
     setSelection: (id) => scene?.setSelection(id),
     cancelDrag,
+    setSelf: (look) => {
+      const actor = scene?.addCharacter(SELF_ID, { name: look.name, variant: variantOf(look.palette) });
+      if (actor) reportSelf(actor.isMoving);
+      app.render();
+    },
+    setPartner: (look) => {
+      if (!scene) return;
+      if (!look) {
+        scene.removeCharacter(PARTNER_ID);
+        app.render();
+        return;
+      }
+      scene.addCharacter(PARTNER_ID, { name: look.name, variant: variantOf(look.palette) });
+      app.render();
+    },
+    placeSelf: (cell, facing) => {
+      const actor = scene?.character(SELF_ID);
+      if (!actor) return;
+      actor.place(cell.x, cell.y, facing);
+      reportSelf(false);
+      app.render();
+    },
+    placePartner: (cell, facing) => {
+      const actor = scene?.character(PARTNER_ID);
+      if (!actor) return;
+      actor.place(cell.x, cell.y, facing);
+      app.render();
+    },
+    glidePartner: (cell, facing) => {
+      const actor = scene?.character(PARTNER_ID);
+      if (!actor) return;
+      actor.glideTo(cell.x, cell.y, facing);
+      kick();
+    },
+    walkTo,
   };
 }

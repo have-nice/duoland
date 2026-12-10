@@ -29,6 +29,7 @@ import {
   gridToScreen,
   screenToGrid,
 } from "./iso";
+import { CharacterActor, type CharacterLook } from "./character";
 import { PALETTE } from "./palette";
 import { OPENINGS, type WallSide } from "./room-shape";
 
@@ -54,6 +55,10 @@ export class RoomScene {
   private readonly wallArt = new Container();
   private readonly rugs = new Container();
   private readonly objects = new Container();
+  /** Characters sort with the furniture, so a sofa can hide them. */
+  private readonly actors = new Container();
+  /** Name labels stay above everything, so they never disappear. */
+  private readonly labels = new Container();
   private readonly overlay = new Container();
 
   private readonly grid = new Graphics();
@@ -62,6 +67,7 @@ export class RoomScene {
 
   private readonly sprites = new Map<string, Sprite>();
   private readonly items = new Map<string, PlacedItem>();
+  private readonly characters = new Map<string, CharacterActor>();
   private selectedId: string | null = null;
   private decorate = false;
   private dragging: string | null = null;
@@ -74,9 +80,11 @@ export class RoomScene {
       this.wallArt,
       this.rugs,
       this.objects,
+      this.actors,
+      this.labels,
       this.overlay,
     );
-    for (const layer of [this.wallArt, this.rugs, this.objects]) layer.sortableChildren = true;
+    for (const layer of [this.wallArt, this.rugs, this.objects, this.actors]) layer.sortableChildren = true;
     this.overlay.addChild(this.grid, this.highlight, this.marker);
 
     this.buildFloor();
@@ -253,6 +261,8 @@ export class RoomScene {
 
   setDecorate(on: boolean): void {
     this.decorate = on;
+    // Characters never block a drag or a selection in decorate mode.
+    this.actors.eventMode = "none";
     this.grid.visible = on;
     this.marker.visible = on;
     this.highlight.visible = on;
@@ -435,5 +445,54 @@ export class RoomScene {
 
   get tileWidth(): number {
     return TILE_WIDTH;
+  }
+
+  /* ------------------------------------------------------------ characters */
+
+  /** Adds (or updates the name of) a character. */
+  addCharacter(id: string, look: CharacterLook): CharacterActor {
+    const existing = this.characters.get(id);
+    if (existing) {
+      existing.name = look.name;
+      return existing;
+    }
+    const actor = new CharacterActor(this.atlas, look);
+    this.characters.set(id, actor);
+    this.actors.addChild(actor.sprite);
+    this.labels.addChild(actor.label);
+    actor.sync();
+    return actor;
+  }
+
+  removeCharacter(id: string): void {
+    const actor = this.characters.get(id);
+    if (!actor) return;
+    actor.destroy();
+    this.characters.delete(id);
+  }
+
+  character(id: string): CharacterActor | undefined {
+    return this.characters.get(id);
+  }
+
+  /** Name labels follow their character and are never depth sorted. */
+  syncLabels(): void {
+    for (const actor of this.characters.values()) {
+      actor.label.visible = true;
+    }
+  }
+
+  /** One animation frame for every character; true while anyone still moves. */
+  tickCharacters(deltaSeconds: number): boolean {
+    let moving = false;
+    for (const actor of this.characters.values()) {
+      if (actor.update(deltaSeconds)) moving = true;
+    }
+    return moving;
+  }
+
+  /** Every cell a character cannot stand on: the furniture footprints. */
+  placedItems(): PlacedItem[] {
+    return [...this.items.values()];
   }
 }

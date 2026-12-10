@@ -18,6 +18,12 @@
       "author": "Pixelandbeans",
       "url": "https://opengameart.org/content/cottage-core-bedroom-furniture-set",
       "licence": "CC-BY 4.0"
+    },
+    "leonhardvogt": {
+      "name": "Isometric 32x16 Person sprite",
+      "author": "Leonhard Vogt",
+      "url": "https://opengameart.org/content/isometric-32x16-person-sprite",
+      "licence": "CC-BY-SA 3.0"
     }
   },
   "sheets": {
@@ -29,7 +35,8 @@
     "hc.kitchen": "public/room-v2/source/hoodedcrow/kitchen_asstes.png",
     "hc.tiles": "public/room-v2/source/hoodedcrow/tiles_s.png",
     "hawk": "public/room-v2/source/hawkbirdtree/furnitureandwalls.png",
-    "cottage": "public/room-v2/source/pixelandbeans/cottage_core.png"
+    "cottage": "public/room-v2/source/pixelandbeans/cottage_core.png",
+    "characters": "public/room-v2/source/leonhardvogt/guest.png"
   },
   "tiles": {
     "floor.wood": {
@@ -2151,5 +2158,38 @@
         270
       ]
     }
-  ]
+  ],
+  "characters": {
+    "sheet": "characters",
+    "pack": "leonhardvogt",
+    "frame": [
+      16,
+      32
+    ],
+    "framesPerDirection": 4,
+    "directions": {
+      "up": {
+        "row": 0
+      },
+      "right": {
+        "row": 1
+      },
+      "left": {
+        "row": 1,
+        "mirror": true
+      },
+      "down": {
+        "row": 3
+      }
+    },
+    "variants": {
+      "a": {
+        "palette": 0
+      },
+      "b": {
+        "palette": 1,
+        "recolorReds": true
+      }
+    }
+  }
 }

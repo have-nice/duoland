@@ -13,6 +13,7 @@ import { z } from "zod";
 
 import { requireAuth } from "@/lib/auth";
 import { BY_KEY } from "./assets/catalogue";
+import { TO_DB_FACING, type CharacterRow } from "./state/room-v2-characters";
 import { loadOrSeedRoom, readRoomRows } from "./state/room-v2-load";
 import { type RoomV2Row, type SaveOps, storageId } from "./state/room-v2-model";
 
@@ -23,6 +24,27 @@ export type SaveResult =
 export type LoadResult = { ok: true; rows: RoomV2Row[] } | { ok: false; error: string };
 
 const MAX_OPS = 200;
+
+const CHARACTER_SAVE = z.object({
+  x: z.number().int().min(0).max(23),
+  y: z.number().int().min(0).max(23),
+  facing: z.enum(["down", "up", "left", "right"]),
+  spriteKey: z
+    .string()
+    .regex(/^[a-z0-9_]{3,40}$/)
+    .default("guest"),
+  palette: z.number().int().min(0).max(7).default(0),
+  /** The revision the browser loaded; 0 means the row may not exist yet. */
+  revision: z.number().int().min(0).max(2_000_000_000).default(0),
+});
+
+export type CharacterSaveResult =
+  | { ok: true; revision: number }
+  | { ok: false; error: string };
+
+export type CharacterLoadResult =
+  | { ok: true; rows: CharacterRow[] }
+  | { ok: false; error: string };
 
 const ROTATION = z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]);
 const LAYER = z.enum(["floor", "rug", "wall"]);
@@ -87,6 +109,79 @@ const REFUSED = {
   ok: false as const,
   error: "Someone else changed the room first. Your last change was not saved.",
 };
+
+const CHARACTER_COLUMNS = "user_id, sprite_key, palette, facing, home_cell_x, home_cell_y, revision";
+
+/** Both characters' last stored place. Members may read each other's row. */
+export async function loadCharacterStatesAction(spaceId: string): Promise<CharacterLoadResult> {
+  const { supabase, userId } = await memberClient();
+  if (!(await isMember(supabase, spaceId, userId))) return NOT_MEMBER;
+  const { data, error } = await supabase
+    .from("room_v2_character_states")
+    .select(CHARACTER_COLUMNS)
+    .eq("space_id", spaceId);
+  if (error || !data) return { ok: false, error: "The characters could not be loaded." };
+  return { ok: true, rows: data as CharacterRow[] };
+}
+
+/**
+ * Stores where the caller's own character stands. The table keeps one row per
+ * person, so this inserts on first walk and then updates with the revision the
+ * browser last saw. A refused write is not an error the walker should see: the
+ * next step sends a fresh position and the caller keeps the newer revision.
+ */
+export async function saveCharacterStateAction(
+  spaceId: string,
+  input: unknown,
+): Promise<CharacterSaveResult> {
+  const { supabase, userId } = await memberClient();
+  if (!(await isMember(supabase, spaceId, userId))) return NOT_MEMBER;
+
+  const parsed = CHARACTER_SAVE.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "That position is not valid." };
+  const { x, y, facing, spriteKey, palette } = parsed.data;
+
+  const row = {
+    sprite_key: spriteKey,
+    palette,
+    facing: TO_DB_FACING[facing],
+    pose: "idle" as const,
+    home_cell_x: x,
+    home_cell_y: y,
+  };
+
+  const { data: existing, error: readError } = await supabase
+    .from("room_v2_character_states")
+    .select("revision")
+    .eq("space_id", spaceId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (readError) return { ok: false, error: "That position was not saved." };
+
+  if (!existing) {
+    const { data, error } = await supabase
+      .from("room_v2_character_states")
+      .insert({ space_id: spaceId, user_id: userId, ...row })
+      .select("revision")
+      .maybeSingle();
+    if (error || !data) return { ok: false, error: "That position was not saved." };
+    return { ok: true, revision: Number(data.revision) };
+  }
+
+  // The revision guard accepts only old + 1, so send exactly that and filter
+  // on what was just read; a racing tab makes this fail and we simply retry.
+  const revision = Number(existing.revision) + 1;
+  const { data, error } = await supabase
+    .from("room_v2_character_states")
+    .update({ ...row, revision })
+    .eq("space_id", spaceId)
+    .eq("user_id", userId)
+    .eq("revision", Number(existing.revision))
+    .select("revision")
+    .maybeSingle();
+  if (error || !data) return { ok: false, error: "That position was not saved." };
+  return { ok: true, revision: Number(data.revision) };
+}
 
 export async function loadRoomV2Action(spaceId: string): Promise<LoadResult> {
   const { supabase, userId } = await memberClient();

@@ -20,8 +20,10 @@ export type RoomPointerHandlers = {
   moveDrag: (id: string, x: number, y: number) => void;
   endDrag: (id: string) => void;
   cancelDrag: () => void;
-  /** A tap without movement. `id` is null for empty floor. */
+  /** A tap without movement in decorate mode. `id` is null for empty floor. */
   tap: (id: string | null) => void;
+  /** A tap without movement in view mode: walk to this screen point. */
+  walk: (x: number, y: number) => void;
 };
 
 /** Movement under this many pixels still counts as a tap. */
@@ -139,6 +141,8 @@ export function attachCameraControls(
         dragId = null;
       } else if (!moved && handlers.isDecorate()) {
         handlers.tap(null);
+      } else if (!moved && downPoint) {
+        handlers.walk(downPoint.x, downPoint.y);
       }
       downPoint = null;
       moved = false;

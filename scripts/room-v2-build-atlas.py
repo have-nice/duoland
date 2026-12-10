@@ -16,7 +16,7 @@ import json
 import os
 import sys
 
-from PIL import Image, ImageEnhance
+from PIL import Image, ImageEnhance, ImageOps
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOGUE = os.path.join(ROOT, "features/room-v2/assets/catalogue.json")
@@ -35,9 +35,47 @@ def load_sheets(catalogue):
     return sheets
 
 
+def recolor_reds(image):
+    """Turns the red shirt of the guest sprite into a teal one.
+
+    The sheet is indexed with flat colours, so this is a hue swap and keeps
+    every shade: the second person is the same character in another colour.
+    """
+    pixels = image.load()
+    for y in range(image.height):
+        for x in range(image.width):
+            r, g, b, a = pixels[x, y]
+            if a > 0 and g == 0 and b == 0 and r > 40:
+                pixels[x, y] = (0, int(r * 0.45), int(r * 0.42), a)
+    return image
+
+
+def character_pieces(catalogue, sheets):
+    """Walk frames for every palette variant, one key per direction and frame."""
+    config = catalogue.get("characters")
+    if not config:
+        return []
+    frame_w, frame_h = config["frame"]
+    count = config["framesPerDirection"]
+    pieces = []
+
+    for variant, options in config["variants"].items():
+        sheet = sheets[config["sheet"]]
+        if options.get("recolorReds"):
+            sheet = recolor_reds(sheet.copy())
+        for direction, spec in config["directions"].items():
+            for index in range(count):
+                box = (index * frame_w, spec["row"] * frame_h, (index + 1) * frame_w, (spec["row"] + 1) * frame_h)
+                crop = sheet.crop(box)
+                if spec.get("mirror"):
+                    crop = ImageOps.mirror(crop)
+                pieces.append((f"char.{variant}.{direction}.{index}", crop))
+    return pieces
+
+
 def collect(catalogue, sheets):
     """Every drawable key with its cropped image, in catalogue order."""
-    pieces = []
+    pieces = character_pieces(catalogue, sheets)
     for key, tile in catalogue["tiles"].items():
         sheet = sheets[tile["sheet"]]
         x, y, w, h = tile["rect"]

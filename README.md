@@ -653,7 +653,8 @@ The chip beside the title shows `View only`, `Decorate`, `Saving…`, `Saved` or
 - The art has one view per piece, so a quarter turn mirrors the sprite and swaps the footprint
   instead of showing newly drawn angles. Flip is exact art; rotation is the closest honest
   approximation without more sprites.
-- There is no realtime push yet: the other person sees a change after they reload.
+- Furniture changes are not pushed live: the other person sees a moved piece after they reload.
+  (Characters do move live — see the next section.)
 - `python3 scripts/room-v2-hit-test.py` checks picking, occlusion and the drop rules offscreen.
   The Pixi canvas itself was still not seen running here (no WebGL in this browser).
 
@@ -664,3 +665,80 @@ The chip beside the title shows `View only`, `Decorate`, `Saving…`, `Saved` or
   offscreen with `scripts/room-v2-preview.py` — same atlas, same placements, same depth rule —
   and by looking at that PNG. The live Pixi render, the camera fit and the pointer controls
   still need a real browser.
+
+## 17. Our Room V2 — characters, walking and live sync
+
+Each person now has a character in the dollhouse. Both stand where they left them, walk around
+the furniture, and see each other move.
+
+### What a person sees and can do
+
+- **Two characters.** The room owner is the guest in the red top, the partner the same character
+  in teal — one free sheet, two palette swaps (`characters.variants` in `catalogue.json`).
+- **Their own name above their head**, on a dark pill so it stays readable over furniture. Name
+  labels are never depth sorted, so a character behind a sofa is still labelled.
+- **Tap or click the floor to walk there.** The walk takes the shortest four-direction path
+  around every furniture footprint; a tap inside a sofa or a bed goes to the nearest free cell
+  beside it. The walk cycle plays only while the character moves, and it faces the way it goes
+  (four directions: down, up, left, right — left is the mirrored right view from the same sheet).
+- **Depth matches the furniture.** A character uses the same `(x + y) * 10 + bias` rule, so it
+  passes behind a sofa and comes out in front of it. The name label is drawn in a layer above
+  the room, so it never disappears.
+- **The partner moves smoothly.** Their steps arrive as small broadcasts; the sprite glides to
+  each one and plays its walk cycle while it moves, so nothing jumps between messages.
+- **Order and reach on a small screen.** The name line under the canvas names both people,
+  marks which one is you, and shows the partner's cell (or "has not stood here yet"), so the
+  character is not the only way to know where they are. Walking is a tap — no drag needed — and
+  a tap is only a tap when the finger stays within 4 px, so panning never sends a character off.
+- **Decorate mode wins.** In decorate mode a tap selects nothing and never walks, a drag starts
+  on furniture only, and characters keep their places. Leaving decorate mode returns them to
+  normal.
+
+### How the partner's movement is synced
+
+One Supabase Realtime channel per room, `room-v2:<spaceId>` (the topic the RLS policy already
+allows for members). The browser sends a `move` broadcast with its cell position and facing at
+most ten times a second while walking; the receiver interpolates. Presence carries the name and
+palette, so a name and a colour appear without waiting for the first step.
+
+On a dropped socket the channel status turns to `CHANNEL_ERROR`/`TIMED_OUT`/`CLOSED`, the chip
+beside the title says **Reconnecting…** instead of freezing, the last stored row of the partner
+is read again (`loadCharacterStatesAction`) and their character is placed there, and the channel
+is rebuilt every four seconds until it subscribes. When it comes back the chip returns to
+**Live**. The channel is closed on unmount.
+
+### What is stored, and when
+
+The position lives in `room_v2_character_states`, one row per person per room, in the table's
+existing `home_cell_x`, `home_cell_y`, `facing`, `sprite_key` and `palette` columns — no schema
+change. Walking writes at most once a second and once on arrival, so a reload puts the character
+back where it stopped. Writes carry the revision that was loaded and send `revision + 1`, the
+same guard as the furniture; a refused write is ignored and the next step retries.
+
+### Checks
+
+- `python3 scripts/room-v2-path-test.py` — the real seed layout: 72 footprints cover 93 cells;
+  a corner-to-corner walk exists, every step is one cell, and it crosses no footprint; every cell
+  of every floor piece resolves to the nearest free cell; a tap outside the room and a sealed
+  pocket have no walk; an empty room walks the shortest way. 10/10.
+- `npx tsc --noEmit`, `npx eslint .` and `next build` pass.
+
+### Not verified here
+
+- **The characters were not seen walking in a browser.** WebGL still cannot start in this cloud
+  browser, so the walk cycle, the depth sort against furniture, the label layer and the live
+  broadcast were not watched on screen. The frames themselves were checked in the built atlas
+  (32 frames: 2 palettes × 4 directions × 4 steps), and the pathfinding was checked offscreen.
+  A real browser and two windows are needed to confirm the feel of the walking speed (3.2 cells
+  a second, 8 frames a second) and the smoothness of the partner's interpolation.
+- The sample sheet has no separate idle pose, so a standing character shows frame 0 of its walk.
+
+### Licence of the character art
+
+**CC-BY-SA 3.0** — "Isometric 32x16 Person sprite" by Leonhard Vogt,
+<https://opengameart.org/content/isometric-32x16-person-sprite>. It is the only free sheet
+found with four isometric directions, a walk cycle and a 16 x 32 pixel frame that fits this
+32 x 16 tile room; the CC0 character packs in the same search are top-down, not isometric. The
+share-alike term therefore covers the character sprite in this project — the rest of the room
+is unchanged. Attribution is in the app under the canvas and in
+`features/room-v2/assets/CREDITS.md`.

@@ -14,6 +14,7 @@ packs `public/room-v2/atlas.png` + `atlas.json`.
 | Pixel house furniture | hooded crow (sweeetpotato) | CC-BY 4.0 | **Yes** — name the author and keep the licence notice | https://opengameart.org/content/pixel-house-furniture |
 | Isometric Furniture and Walls | hawkbirdtree | CC0 1.0 | No (credit given anyway) | https://opengameart.org/content/isometric-furniture-and-walls |
 | cottage core bedroom furniture set | Pixelandbeans | CC-BY 4.0 | **Yes** — name the author and keep the licence notice | https://opengameart.org/content/cottage-core-bedroom-furniture-set |
+| Isometric 32x16 Person sprite | Leonhard Vogt | CC-BY-SA 3.0 | **Yes** — name the author, keep the licence notice, and share the sprite under the same licence | https://opengameart.org/content/isometric-32x16-person-sprite |
 
 Licence texts: CC0 1.0 <https://creativecommons.org/publicdomain/zero/1.0/>,
 CC-BY 4.0 <https://creativecommons.org/licenses/by/4.0/>.
@@ -31,6 +32,21 @@ attribution wherever the art appears.
   topiary, banners, mirrors, clock, stove, oven, fireplace, wash stand, hand cart.
 - **Pixelandbeans** — brass bed, dresser, table lamp, hanging plant, gold mirror, wall shelf
   with jars, book stack, brass duck, lace rug.
+
+## Characters
+
+The two people in the room are one 64 x 256 sheet (`public/room-v2/source/leonhardvogt/guest.png`,
+indexed, green screen transparent) with five rows of four 16 x 32 frames. The atlas builder cuts
+two palettes from it: `a` keeps the red top, `b` swaps the red for teal, so one person is red and
+the other teal. Each palette gets four directions and four walk frames — `up` is row 0, `right`
+row 1, `left` is row 1 mirrored, `down` row 3 — which is 32 frames, keys `char.<variant>.<dir>.<n>`.
+
+Licence: **CC-BY-SA 3.0**, by Leonhard Vogt. Share-alike applies to the character sprite. Every
+other pack here is CC0 or CC-BY 4.0 and is not affected.
+
+Alternatives that were looked at: the CC0 "top down character" packs (16, 24 and 64 px) are not
+isometric and do not fit this 2:1 room; the 2DPIXX "Warrior (Animated Character | Isometric)"
+is CC-BY 3.0 at 128 x 160 per frame and would need heavy downscaling for a 16 x 32 sprite.
 
 ## Packs looked at and rejected
 

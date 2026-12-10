@@ -2,12 +2,23 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { loadRoomV2Action, saveRoomV2Action } from "@/features/room-v2/actions";
+import {
+  loadCharacterStatesAction,
+  loadRoomV2Action,
+  saveCharacterStateAction,
+  saveRoomV2Action,
+} from "@/features/room-v2/actions";
 import { PACKS } from "@/features/room-v2/assets/catalogue";
 import { RoomV2Canvas } from "@/features/room-v2/components/room-v2-canvas";
 import { RoomV2Panel } from "@/features/room-v2/components/room-v2-panel";
 import { GRID_SIZE, clamp } from "@/features/room-v2/engine/iso";
-import type { DropCell, RoomV2Handle } from "@/features/room-v2/engine/pixi-app";
+import type { CharacterPosition, DropCell, RoomV2Handle } from "@/features/room-v2/engine/pixi-app";
+import {
+  fromDbFacing,
+  type CharacterState,
+  type Facing,
+} from "@/features/room-v2/state/room-v2-characters";
+import { RoomV2Live, type LiveStatus, type PartnerSnapshot } from "@/features/room-v2/state/room-v2-live";
 import {
   canFlip,
   canRotate,
@@ -23,7 +34,13 @@ import {
   type Rotation,
 } from "@/features/room-v2/state/room-v2-model";
 
-type Props = { spaceId: string; initialRows: RoomV2Row[] };
+type Props = {
+  spaceId: string;
+  initialRows: RoomV2Row[];
+  selfId: string;
+  self: CharacterState;
+  partner: CharacterState | null;
+};
 
 type SaveState = "idle" | "saving" | "saved" | "error";
 
@@ -31,6 +48,10 @@ type SaveState = "idle" | "saving" | "saved" | "error";
 const HISTORY_LIMIT = 40;
 /** A drag settles before it saves, so one drag is one write. */
 const SAVE_DELAY = 700;
+/** Walking stores a place at most this often, plus once on arrival. */
+const STEP_SAVE_MS = 1000;
+/** The partner caption refreshes at most this often. */
+const CAPTION_MS = 900;
 
 const CHIP: Record<SaveState, string> = {
   idle: "View only",
@@ -39,7 +60,7 @@ const CHIP: Record<SaveState, string> = {
   error: "Not saved",
 };
 
-export function RoomV2Editor({ spaceId, initialRows }: Props) {
+export function RoomV2Editor({ spaceId, initialRows, selfId, self, partner }: Props) {
   const [items, setItems] = useState<PlacedItem[]>(() => rowsToItems(initialRows));
   const [baseline, setBaseline] = useState<PlacedItem[]>(() => rowsToItems(initialRows));
   const [selection, setSelection] = useState<string | null>(null);
@@ -48,6 +69,10 @@ export function RoomV2Editor({ spaceId, initialRows }: Props) {
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [error, setError] = useState<string | null>(null);
   const [historyDepth, setHistoryDepth] = useState({ past: 0, future: 0 });
+  const [liveStatus, setLiveStatus] = useState<LiveStatus>("connecting");
+  const [partnerPlace, setPartnerPlace] = useState<{ x: number; y: number; facing: Facing } | null>(
+    partner ? { x: partner.x, y: partner.y, facing: partner.facing } : null,
+  );
 
   const handleRef = useRef<RoomV2Handle | null>(null);
   const itemsRef = useRef(items);
@@ -60,6 +85,24 @@ export function RoomV2Editor({ spaceId, initialRows }: Props) {
   const queuedRef = useRef(false);
   const counterRef = useRef(0);
   const saveRef = useRef<() => Promise<void>>(async () => {});
+
+  // Characters: the engine owns the smooth walking, React owns the a11y text
+  // and the database writes.
+  const selfPosRef = useRef({
+    x: self.x,
+    y: self.y,
+    facing: self.facing,
+    walking: false,
+    revision: self.revision,
+    spriteKey: self.spriteKey,
+    palette: self.palette,
+  });
+  const lastStepSaveRef = useRef(0);
+  const charSavingRef = useRef(false);
+  const charQueuedRef = useRef(false);
+  const liveRef = useRef<RoomV2Live | null>(null);
+  const partnerSeenRef = useRef(false);
+  const captionAtRef = useRef(0);
 
   useEffect(() => {
     itemsRef.current = items;
@@ -74,6 +117,135 @@ export function RoomV2Editor({ spaceId, initialRows }: Props) {
   const syncHistory = useCallback(() => {
     setHistoryDepth({ past: pastRef.current.length, future: futureRef.current.length });
   }, []);
+
+  /* ------------------------------------------------------------ characters */
+
+  // A ref breaks the self-reference (a queued arrival calls the same function),
+  // which the React compiler cannot memoize directly.
+  const saveOwnCharacterRef = useRef<() => Promise<void>>(async () => {});
+
+  const saveOwnCharacter = useCallback(async () => {
+    if (charSavingRef.current) {
+      charQueuedRef.current = true;
+      return;
+    }
+    const position = selfPosRef.current;
+    charSavingRef.current = true;
+    lastStepSaveRef.current = Date.now();
+    try {
+      const result = await saveCharacterStateAction(spaceId, {
+        x: Math.max(0, Math.min(GRID_SIZE - 1, Math.round(position.x))),
+        y: Math.max(0, Math.min(GRID_SIZE - 1, Math.round(position.y))),
+        facing: position.facing,
+        spriteKey: position.spriteKey,
+        palette: position.palette,
+        revision: position.revision,
+      });
+      if (result.ok) position.revision = result.revision;
+    } catch {
+      // A missed step is fine: the next one carries the newer place.
+    } finally {
+      charSavingRef.current = false;
+      if (charQueuedRef.current) {
+        charQueuedRef.current = false;
+        if (!selfPosRef.current.walking) void saveOwnCharacterRef.current();
+      }
+    }
+  }, [spaceId]);
+
+  useEffect(() => {
+    saveOwnCharacterRef.current = saveOwnCharacter;
+  }, [saveOwnCharacter]);
+
+  const onSelfMove = useCallback(
+    (state: CharacterPosition) => {
+      const position = selfPosRef.current;
+      const wasWalking = position.walking;
+      position.x = state.x;
+      position.y = state.y;
+      position.facing = state.facing;
+      position.walking = state.walking;
+
+      liveRef.current?.sendMove(state.x, state.y, state.facing);
+
+      const now = Date.now();
+      if (state.walking) {
+        if (now - lastStepSaveRef.current >= STEP_SAVE_MS) void saveOwnCharacter();
+      } else if (wasWalking || now - lastStepSaveRef.current >= STEP_SAVE_MS) {
+        void saveOwnCharacter();
+      }
+    },
+    [saveOwnCharacter],
+  );
+
+  const onPartner = useCallback((snapshot: PartnerSnapshot) => {
+    const handle = handleRef.current;
+    if (!handle) return;
+    handle.setPartner({ name: snapshot.name, palette: snapshot.palette });
+    if (partnerSeenRef.current) {
+      handle.glidePartner({ x: snapshot.x, y: snapshot.y }, snapshot.facing);
+    } else {
+      partnerSeenRef.current = true;
+      handle.placePartner({ x: snapshot.x, y: snapshot.y }, snapshot.facing);
+    }
+
+    const now = Date.now();
+    if (now - captionAtRef.current > CAPTION_MS) {
+      captionAtRef.current = now;
+      setPartnerPlace({ x: snapshot.x, y: snapshot.y, facing: snapshot.facing });
+    }
+  }, []);
+
+  /** After a dropped socket: read the partner's last stored place. */
+  const resyncPartner = useCallback(async () => {
+    const result = await loadCharacterStatesAction(spaceId);
+    if (!result.ok || !partner) return;
+    const row = result.rows.find((entry) => entry.user_id === partner.userId);
+    if (!row) return;
+    const handle = handleRef.current;
+    if (!handle) return;
+    const palette = Math.max(0, Math.min(1, row.palette));
+    handle.setPartner({ name: partner.name, palette });
+    handle.placePartner({ x: row.home_cell_x, y: row.home_cell_y }, fromDbFacing(row.facing));
+    partnerSeenRef.current = true;
+    setPartnerPlace({ x: row.home_cell_x, y: row.home_cell_y, facing: fromDbFacing(row.facing) });
+  }, [partner, spaceId]);
+
+  useEffect(() => {
+    if (!partner) return;
+    const live = new RoomV2Live({
+      spaceId,
+      userId: selfId,
+      name: self.name,
+      palette: self.palette,
+      onPartner,
+      onResync: () => void resyncPartner(),
+      onStatus: setLiveStatus,
+    });
+    liveRef.current = live;
+    live.connect();
+    return () => {
+      live.disconnect();
+      liveRef.current = null;
+    };
+  }, [onPartner, partner, resyncPartner, self.name, self.palette, selfId, spaceId]);
+
+  /** The canvas is ready: put both characters where the table says they stand. */
+  const handleReady = useCallback(
+    (handle: RoomV2Handle | null) => {
+      handleRef.current = handle;
+      if (!handle) return;
+
+      handle.setSelf({ name: self.name, palette: self.palette });
+      handle.placeSelf({ x: selfPosRef.current.x, y: selfPosRef.current.y }, selfPosRef.current.facing);
+
+      if (partner) {
+        handle.setPartner({ name: partner.name, palette: partner.palette });
+        handle.placePartner({ x: partner.x, y: partner.y }, partner.facing);
+      }
+    },
+    [partner, self.name, self.palette],
+  );
 
   /* -------------------------------------------------------------- saving */
 
@@ -385,6 +557,18 @@ export function RoomV2Editor({ spaceId, initialRows }: Props) {
           <h1 className="mt-1 text-xl font-semibold text-white sm:text-2xl">Our house</h1>
         </div>
         <div className="flex items-center gap-2">
+          {partner ? (
+            <span
+              aria-live="polite"
+              className={
+                liveStatus === "live"
+                  ? "rounded-full border border-emerald-300/20 bg-emerald-400/10 px-2.5 py-1 text-[10px] text-emerald-200/80"
+                  : "rounded-full border border-amber-300/25 bg-amber-400/10 px-2.5 py-1 text-[10px] text-amber-200/85"
+              }
+            >
+              {liveStatus === "live" ? "Live" : liveStatus === "reconnecting" ? "Reconnecting…" : "Connecting…"}
+            </span>
+          ) : null}
           <span
             aria-live="polite"
             className={
@@ -443,10 +627,37 @@ export function RoomV2Editor({ spaceId, initialRows }: Props) {
             onDrop={(id, cell, valid) => {
               if (valid) moveTo(id, cell);
             }}
-            onReady={(handle) => {
-              handleRef.current = handle;
-            }}
+            onSelfMove={onSelfMove}
+            onReady={handleReady}
           />
+
+          {/* The names stay readable even when a character is hidden behind a sofa. */}
+          <div
+            aria-live="polite"
+            className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-violet-200/45"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ background: self.palette === 0 ? "#e05a5a" : "#3fae9c" }}
+              />
+              {self.name} · you
+            </span>
+            {partner ? (
+              <span className="inline-flex items-center gap-1.5">
+                <span
+                  aria-hidden
+                  className="h-1.5 w-1.5 rounded-full"
+                  style={{ background: partner.palette === 0 ? "#e05a5a" : "#3fae9c" }}
+                />
+                {partner.name}
+                {partnerPlace
+                  ? ` · cell ${partnerPlace.x + 1}, ${partnerPlace.y + 1}`
+                  : " · has not stood here yet"}
+              </span>
+            ) : null}
+          </div>
 
           {decorate ? (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -514,12 +725,12 @@ export function RoomV2Editor({ spaceId, initialRows }: Props) {
       <p className="mt-2 text-[10px] text-violet-200/35">
         {decorate
           ? "Drag a piece to move it · drag the floor to pan · pinch or scroll to zoom · Esc deselects · arrows nudge · Delete removes · ⌘/Ctrl+Z undoes"
-          : "Drag to look around · pinch or scroll to zoom · double click to fit the house"}
+          : "Tap the floor to walk there · drag to look around · pinch or scroll to zoom · double click to fit the house"}
       </p>
 
-      {/* CC-BY 4.0 requires the artists to be named wherever their art appears. */}
+      {/* CC-BY and CC-BY-SA require the artists to be named wherever their art appears. */}
       <p className="mt-1 text-[10px] text-violet-200/30">
-        Furniture art:{" "}
+        Room and character art:{" "}
         {packs.map((pack, index) => (
           <span key={pack.url}>
             {index > 0 ? " · " : ""}

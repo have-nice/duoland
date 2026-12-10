@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   mountRoomV2,
+  type CharacterPosition,
   type DropCell,
   type RoomV2Callbacks,
   type RoomV2Handle,
@@ -17,6 +18,8 @@ type Props = {
   onSelect: (id: string | null) => void;
   onDragPreview: (id: string, cell: DropCell, valid: boolean) => void;
   onDrop: (id: string, cell: DropCell, valid: boolean) => void;
+  /** The owner's character moved (about once a frame while walking). */
+  onSelfMove: (state: CharacterPosition) => void;
   onReady: (handle: RoomV2Handle | null) => void;
 };
 
@@ -32,6 +35,7 @@ export function RoomV2Canvas({
   onSelect,
   onDragPreview,
   onDrop,
+  onSelfMove,
   onReady,
 }: Props) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -40,9 +44,9 @@ export function RoomV2Canvas({
 
   // The mount effect runs once, so it reads the latest props and callbacks
   // through a ref that every render refreshes.
-  const latest = useRef({ items, decorate, onSelect, onDragPreview, onDrop, onReady });
+  const latest = useRef({ items, decorate, onSelect, onDragPreview, onDrop, onSelfMove, onReady });
   useEffect(() => {
-    latest.current = { items, decorate, onSelect, onDragPreview, onDrop, onReady };
+    latest.current = { items, decorate, onSelect, onDragPreview, onDrop, onSelfMove, onReady };
   });
 
   useEffect(() => {
@@ -54,6 +58,7 @@ export function RoomV2Canvas({
       onSelect: (id) => latest.current.onSelect(id),
       onDragPreview: (id, cell, valid) => latest.current.onDragPreview(id, cell, valid),
       onDrop: (id, cell, valid) => latest.current.onDrop(id, cell, valid),
+      onSelfMove: (state) => latest.current.onSelfMove(state),
     };
 
     void (async () => {
