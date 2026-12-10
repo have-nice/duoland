@@ -1,56 +1,87 @@
 /**
  * The dollhouse room: patterned floor, two back walls with baseboards, window
- * openings and a doorway, then the furniture from the catalogue, painted in
- * isometric depth order.
+ * openings and a doorway, then the furniture painted in isometric depth order.
  *
- * Geometry comes from `iso.ts` only, so a later second floor or an outdoor
- * strip is another builder that adds a container to `world` — no rewrite.
+ * The scene is imperative on purpose. React owns the list of placed pieces and
+ * calls `setItems`; the scene keeps one sprite per piece, so a drag only moves a
+ * sprite and never re-renders the page.
  */
-import { Container, Graphics, Sprite } from "pixi.js";
+import { Container, Graphics, Sprite, type Texture } from "pixi.js";
 
 import { BY_KEY } from "../assets/catalogue";
-import type { Placement } from "../assets/layout";
 import type { Atlas } from "../assets/manifest";
+import {
+  footprintOf,
+  isMirrored,
+  liftPixels,
+  type PlacedItem,
+  depthOf,
+} from "../state/room-v2-model";
 import {
   BASEBOARD,
   GRID_SIZE,
   TILE_HEIGHT,
+  TILE_WIDTH,
   WALL_CAP,
   WALL_HEIGHT,
   cellToScreen,
-  depthKey,
   footprintBaseToScreen,
+  gridToScreen,
+  screenToGrid,
 } from "./iso";
 import { PALETTE } from "./palette";
+import { OPENINGS, type WallSide } from "./room-shape";
 
-type Side = "north" | "west";
-
-const EDGE = (GRID_SIZE * TILE_HEIGHT) / 2; // 384: screen y at the far floor corner
+const EDGE = (GRID_SIZE * TILE_HEIGHT) / 2; // 192: screen y at the far floor corner
 
 /** A point on the floor edge of a back wall, t = 0..1 along that wall. */
-function edgePoint(side: Side, t: number): { x: number; y: number } {
+function edgePoint(side: WallSide, t: number): { x: number; y: number } {
   return side === "north" ? { x: t * EDGE * 2, y: t * EDGE } : { x: -t * EDGE * 2, y: t * EDGE };
+}
+
+/** Which container a piece paints into. Wall art is behind everything. */
+function layerRank(layer: string): number {
+  if (layer === "wall") return 0;
+  if (layer === "rug") return 1;
+  return 2;
 }
 
 export class RoomScene {
   readonly world = new Container();
+  private readonly plate = new Container();
   private readonly walls = new Container();
   private readonly floor = new Container();
   private readonly wallArt = new Container();
   private readonly rugs = new Container();
-  /** Sortable: the depth key of every child decides the paint order. */
   private readonly objects = new Container();
+  private readonly overlay = new Container();
 
-  constructor(
-    private readonly atlas: Atlas,
-    placements: readonly Placement[],
-  ) {
-    this.world.addChild(this.walls, this.floor, this.wallArt, this.rugs, this.objects);
+  private readonly grid = new Graphics();
+  private readonly highlight = new Graphics();
+  private readonly marker = new Graphics();
+
+  private readonly sprites = new Map<string, Sprite>();
+  private readonly items = new Map<string, PlacedItem>();
+  private selectedId: string | null = null;
+  private decorate = false;
+  private dragging: string | null = null;
+
+  constructor(private readonly atlas: Atlas) {
+    this.world.addChild(
+      this.plate,
+      this.walls,
+      this.floor,
+      this.wallArt,
+      this.rugs,
+      this.objects,
+      this.overlay,
+    );
     for (const layer of [this.wallArt, this.rugs, this.objects]) layer.sortableChildren = true;
+    this.overlay.addChild(this.grid, this.highlight, this.marker);
 
     this.buildFloor();
     this.buildWalls();
-    this.placeAll(placements);
+    this.buildGrid();
   }
 
   /* ----------------------------------------------------------------- floor */
@@ -58,8 +89,6 @@ export class RoomScene {
   private buildFloor(): void {
     for (let y = 0; y < GRID_SIZE; y += 1) {
       for (let x = 0; x < GRID_SIZE; x += 1) {
-        // A soft change of plank every few tiles keeps the floor from looking
-        // like wallpaper without breaking the pattern.
         const key = (x + y) % 7 === 0 ? "floor.wood.dark" : "floor.wood";
         const tile = new Sprite(this.atlas.get(key));
         tile.anchor.set(0.5);
@@ -70,14 +99,15 @@ export class RoomScene {
     }
 
     // The dark plate under the house, so the floor does not float in the void.
-    const plate = new Graphics();
-    plate
-      .poly([0, TILE_HEIGHT / 2, EDGE * 2, EDGE + TILE_HEIGHT / 2, 0, EDGE * 2 + TILE_HEIGHT / 2, -EDGE * 2, EDGE + TILE_HEIGHT / 2])
-      .fill(PALETTE.plate);
-    this.world.addChildAt(plate, 0);
-    plate
-      .poly([0, TILE_HEIGHT / 2, EDGE * 2, EDGE + TILE_HEIGHT / 2, 0, EDGE * 2 + TILE_HEIGHT / 2, -EDGE * 2, EDGE + TILE_HEIGHT / 2])
-      .stroke({ width: 2, color: PALETTE.plateEdge, alpha: 0.9 });
+    const outline = [
+      0, TILE_HEIGHT / 2,
+      EDGE * 2, EDGE + TILE_HEIGHT / 2,
+      0, EDGE * 2 + TILE_HEIGHT / 2,
+      -EDGE * 2, EDGE + TILE_HEIGHT / 2,
+    ];
+    const plate = new Graphics().poly(outline).fill(PALETTE.plate);
+    plate.poly(outline).stroke({ width: 2, color: PALETTE.plateEdge, alpha: 0.9 });
+    this.plate.addChild(plate);
   }
 
   /* ----------------------------------------------------------------- walls */
@@ -89,13 +119,10 @@ export class RoomScene {
       const a = edgePoint(side, 0);
       const b = edgePoint(side, 1);
 
-      // Wall face.
       wall
         .poly([a.x, a.y, b.x, b.y, b.x, b.y - WALL_HEIGHT, a.x, a.y - WALL_HEIGHT])
         .fill(PALETTE.wall);
 
-      // Dado: a slightly darker band below a wooden rail, which stops the tall
-      // blank wall from reading as an empty slab.
       const rail = WALL_HEIGHT * 0.42;
       wall
         .poly([a.x, a.y - BASEBOARD, b.x, b.y - BASEBOARD, b.x, b.y - rail, a.x, a.y - rail])
@@ -109,7 +136,6 @@ export class RoomScene {
         .lineTo(b.x, b.y - rail - 3)
         .stroke({ width: 1, color: PALETTE.cap, alpha: 0.9 });
 
-      // Vertical panel seams, still inside the wall face.
       for (let i = 1; i < 12; i += 1) {
         const p = edgePoint(side, i / 12);
         wall
@@ -118,7 +144,6 @@ export class RoomScene {
           .stroke({ width: 1, color: PALETTE.wallStripe, alpha: 0.45 });
       }
 
-      // Baseboard (skirting) along the bottom of the wall.
       wall
         .poly([a.x, a.y, b.x, b.y, b.x, b.y - BASEBOARD, a.x, a.y - BASEBOARD])
         .fill(PALETTE.baseboard);
@@ -127,7 +152,6 @@ export class RoomScene {
         .lineTo(b.x, b.y - BASEBOARD)
         .stroke({ width: 1, color: PALETTE.baseboardEdge, alpha: 0.9 });
 
-      // Thick, visible wall top.
       wall
         .poly([
           a.x, a.y - WALL_HEIGHT,
@@ -144,14 +168,17 @@ export class RoomScene {
 
     this.walls.addChild(wall);
 
-    // Two windows on the long wall, one on the short wall, and a doorway.
-    this.drawWindow(wall, "north", 0.12, 0.26, 58, 118);
-    this.drawWindow(wall, "north", 0.58, 0.72, 58, 118);
-    this.drawWindow(wall, "west", 0.16, 0.3, 58, 118);
-    this.drawDoorway(wall, "west", 0.56, 0.72);
+    // Openings come from `room-shape.ts`, the same list the drop rules use.
+    for (const opening of OPENINGS) {
+      if (opening.kind === "window") {
+        this.drawWindow(wall, opening.side, opening.from, opening.to, 44, 88);
+      } else {
+        this.drawDoorway(wall, opening.side, opening.from, opening.to);
+      }
+    }
   }
 
-  private drawWindow(g: Graphics, side: Side, t0: number, t1: number, sill: number, top: number): void {
+  private drawWindow(g: Graphics, side: WallSide, t0: number, t1: number, sill: number, top: number): void {
     const a = edgePoint(side, t0);
     const b = edgePoint(side, t1);
 
@@ -162,42 +189,32 @@ export class RoomScene {
       a.x + inset, a.y + inset / 2 - top,
     ];
 
-    // Frame, then the glass recessed inside it.
     g.poly(quad(0)).fill(PALETTE.trim);
     g.poly(quad(3)).fill(PALETTE.glassNight);
 
-    // A lighter band low in the glass reads as lamplight caught in the pane.
     const glowA = edgePoint(side, t0 + (t1 - t0) * 0.14);
     const glowB = edgePoint(side, t1 - (t1 - t0) * 0.14);
     g.poly([
       glowA.x, glowA.y - sill + 4,
       glowB.x, glowB.y - sill + 4,
-      glowB.x, glowB.y - sill - 22,
-      glowA.x, glowA.y - sill - 22,
+      glowB.x, glowB.y - sill - 16,
+      glowA.x, glowA.y - sill - 16,
     ]).fill({ color: PALETTE.glassNightLow, alpha: 0.75 });
 
-    // Mullions: one vertical, one horizontal, both following the wall skew.
     const mid = edgePoint(side, (t0 + t1) / 2);
-    g.moveTo(mid.x, mid.y - sill)
-      .lineTo(mid.x, mid.y - top)
-      .stroke({ width: 2, color: PALETTE.trim });
+    g.moveTo(mid.x, mid.y - sill).lineTo(mid.x, mid.y - top).stroke({ width: 2, color: PALETTE.trim });
     const midHeight = sill + (top - sill) / 2;
     const hA = edgePoint(side, t0);
     const hB = edgePoint(side, t1);
-    g.moveTo(hA.x, hA.y - midHeight)
-      .lineTo(hB.x, hB.y - midHeight)
-      .stroke({ width: 2, color: PALETTE.trim });
+    g.moveTo(hA.x, hA.y - midHeight).lineTo(hB.x, hB.y - midHeight).stroke({ width: 2, color: PALETTE.trim });
 
-    // Sill.
-    g.poly([a.x, a.y - sill, b.x, b.y - sill, b.x, b.y - sill - 3, a.x, a.y - sill - 3]).fill(
-      PALETTE.capEdge,
-    );
+    g.poly([a.x, a.y - sill, b.x, b.y - sill, b.x, b.y - sill - 3, a.x, a.y - sill - 3]).fill(PALETTE.capEdge);
   }
 
-  private drawDoorway(g: Graphics, side: Side, t0: number, t1: number): void {
+  private drawDoorway(g: Graphics, side: WallSide, t0: number, t1: number): void {
     const a = edgePoint(side, t0);
     const b = edgePoint(side, t1);
-    const height = 104;
+    const height = 78;
 
     g.poly([a.x, a.y, b.x, b.y, b.x, b.y - height, a.x, a.y - height]).fill(PALETTE.trim);
 
@@ -209,7 +226,6 @@ export class RoomScene {
     ];
 
     g.poly(inner(4)).fill(PALETTE.doorway);
-    // Hint of the room behind the door.
     g.poly([
       a.x + 8, a.y + 4,
       b.x - 8, b.y - 4,
@@ -218,28 +234,206 @@ export class RoomScene {
     ]).fill({ color: PALETTE.doorwayRoom, alpha: 0.55 });
   }
 
-  /* -------------------------------------------------------------- furniture */
+  /* ------------------------------------------------------------------ grid */
 
-  private placeAll(placements: readonly Placement[]): void {
-    for (const placement of placements) {
-      const item = BY_KEY[placement.key];
-      if (!item) continue;
-      if (!this.atlas.has(placement.key)) continue;
-
-      const [width, height] = item.footprint;
-      const base = footprintBaseToScreen(placement.cx, placement.cy, width, height);
-      const sprite = new Sprite(this.atlas.get(placement.key));
-      sprite.label = placement.key;
-      sprite.anchor.set(0.5, 1);
-      sprite.position.set(base.x, base.y - (placement.lift ?? 0));
-      if (placement.flip && item.flip) sprite.scale.x = -1;
-
-      // Wall art and rugs keep their own containers, so a rug never covers a
-      // chair and a picture always sits on the wall behind the furniture.
-      const layer =
-        item.layer === "wall" ? this.wallArt : item.layer === "rug" ? this.rugs : this.objects;
-      sprite.zIndex = depthKey(placement.cx + width - 1, placement.cy + height - 1, placement.bias ?? 0);
-      layer.addChild(sprite);
+  private buildGrid(): void {
+    for (let y = 0; y < GRID_SIZE; y += 1) {
+      for (let x = 0; x < GRID_SIZE; x += 1) {
+        const top = gridToScreen(x, y);
+        const right = gridToScreen(x + 1, y);
+        const bottom = gridToScreen(x + 1, y + 1);
+        const left = gridToScreen(x, y + 1);
+        this.grid
+          .poly([top.x, top.y, right.x, right.y, bottom.x, bottom.y, left.x, left.y])
+          .stroke({ width: 1, color: 0xffffff, alpha: 0.16 });
+      }
     }
+    this.grid.visible = false;
+  }
+
+  setDecorate(on: boolean): void {
+    this.decorate = on;
+    this.grid.visible = on;
+    this.marker.visible = on;
+    this.highlight.visible = on;
+    if (!on) this.setHighlight(null, true);
+    this.redrawMarker();
+  }
+
+  /* ------------------------------------------------------------- furniture */
+
+  setItems(items: readonly PlacedItem[]): void {
+    const seen = new Set<string>();
+
+    for (const item of items) {
+      if (!BY_KEY[item.key] || !this.atlas.has(item.key)) continue;
+      seen.add(item.id);
+      this.items.set(item.id, item);
+
+      let sprite = this.sprites.get(item.id);
+      if (!sprite) {
+        sprite = new Sprite(this.atlas.get(item.key));
+        sprite.anchor.set(0.5, 1);
+        sprite.label = item.key;
+        this.sprites.set(item.id, sprite);
+      } else if (sprite.texture !== this.atlas.get(item.key)) {
+        sprite.texture = this.atlas.get(item.key);
+        sprite.label = item.key;
+      }
+
+      this.positionSprite(item, sprite);
+      const target = this.containerFor(item.layer);
+      if (sprite.parent !== target) target.addChild(sprite);
+    }
+
+    for (const [id, sprite] of [...this.sprites]) {
+      if (seen.has(id)) continue;
+      sprite.removeFromParent();
+      sprite.destroy();
+      this.sprites.delete(id);
+      this.items.delete(id);
+    }
+
+    this.redrawMarker();
+  }
+
+  private containerFor(layer: string): Container {
+    if (layer === "wall") return this.wallArt;
+    if (layer === "rug") return this.rugs;
+    return this.objects;
+  }
+
+  private positionSprite(item: PlacedItem, sprite: Sprite): void {
+    const [width, depth] = footprintOf(item);
+    const base = footprintBaseToScreen(item.cx, item.cy, width, depth);
+    sprite.position.set(base.x, base.y - liftPixels(item));
+    sprite.scale.x = isMirrored(item) ? -1 : 1;
+    sprite.zIndex = depthOf(item);
+  }
+
+  setSelection(id: string | null): void {
+    this.selectedId = id;
+    this.redrawMarker();
+  }
+
+  /** Footprint highlight for the cell a dragged or hovered piece would land on. */
+  setHighlight(cells: { x: number; y: number }[] | null, valid = true): void {
+    this.highlight.clear();
+    if (!this.decorate || !cells || cells.length === 0) return;
+    const colour = valid ? 0xffffff : 0xff6b6b;
+    for (const cell of cells) this.drawCellDiamond(this.highlight, cell.x, cell.y, colour, valid ? 0.3 : 0.34);
+  }
+
+  private drawCellDiamond(g: Graphics, x: number, y: number, colour: number, alpha: number): void {
+    const top = gridToScreen(x, y);
+    const right = gridToScreen(x + 1, y);
+    const bottom = gridToScreen(x + 1, y + 1);
+    const left = gridToScreen(x, y + 1);
+    g.poly([top.x, top.y, right.x, right.y, bottom.x, bottom.y, left.x, left.y]).fill({
+      color: colour,
+      alpha,
+    });
+  }
+
+  private redrawMarker(): void {
+    this.marker.clear();
+    if (!this.decorate || !this.selectedId) return;
+    const item = this.items.get(this.selectedId);
+    if (!item) return;
+    const [width, depth] = footprintOf(item);
+    for (let x = item.cx; x < item.cx + width; x += 1) {
+      for (let y = item.cy; y < item.cy + depth; y += 1) {
+        this.drawCellDiamond(this.marker, x, y, 0xffd9a0, 0.22);
+      }
+    }
+    const top = gridToScreen(item.cx, item.cy);
+    const right = gridToScreen(item.cx + width, item.cy);
+    const bottom = gridToScreen(item.cx + width, item.cy + depth);
+    const left = gridToScreen(item.cx, item.cy + depth);
+    this.marker
+      .poly([top.x, top.y, right.x, right.y, bottom.x, bottom.y, left.x, left.y])
+      .stroke({ width: 2, color: 0xffd9a0, alpha: 0.9 });
+  }
+
+  /* ------------------------------------------------------------- dragging */
+
+  /** Follows the finger or cursor. The caller decides the snapped cell. */
+  dragTo(id: string, worldX: number, worldY: number, offsetX: number, offsetY: number, target: PlacedItem): void {
+    const sprite = this.sprites.get(id);
+    if (!sprite) return;
+    this.dragging = id;
+    sprite.position.set(worldX - offsetX, worldY - offsetY);
+    // Depth follows the cell it would land on, so it slides behind and in front
+    // of the right neighbours while it moves.
+    sprite.zIndex = depthOf(target);
+  }
+
+  endDrag(): void {
+    this.dragging = null;
+  }
+
+  get draggingId(): string | null {
+    return this.dragging;
+  }
+
+  /** Puts a sprite back where its item says it belongs. */
+  refresh(id: string): void {
+    const item = this.items.get(id);
+    const sprite = this.sprites.get(id);
+    if (item && sprite) {
+      this.positionSprite(item, sprite);
+      this.redrawMarker();
+    }
+  }
+
+  /* ------------------------------------------------------------- hit test */
+
+  /**
+   * The piece under a world point. Wall art sits behind rugs, rugs behind
+   * furniture; inside one layer the nearest (highest depth) piece wins.
+   */
+  hitTest(worldX: number, worldY: number): string | null {
+    let best: { id: string; rank: number } | null = null;
+
+    for (const [id, item] of this.items) {
+      const sprite = this.sprites.get(id);
+      if (!sprite) continue;
+      const bounds = this.spriteBounds(sprite);
+      if (
+        worldX < bounds.x ||
+        worldY < bounds.y ||
+        worldX > bounds.x + bounds.width ||
+        worldY > bounds.y + bounds.height
+      ) {
+        continue;
+      }
+      const rank = layerRank(item.layer) * 1_000_000 + sprite.zIndex;
+      if (!best || rank > best.rank) best = { id, rank };
+    }
+
+    return best?.id ?? null;
+  }
+
+  spriteBounds(sprite: Sprite): { x: number; y: number; width: number; height: number } {
+    const texture: Texture = sprite.texture;
+    const width = texture.width;
+    const height = texture.height;
+    return { x: sprite.position.x - width / 2, y: sprite.position.y - height, width, height };
+  }
+
+  /** Cell under a world point, unrounded. */
+  cellAt(worldX: number, worldY: number): { x: number; y: number } {
+    const grid = screenToGrid(worldX, worldY);
+    return { x: grid.x, y: grid.y };
+  }
+
+  /** The world point of a piece's anchor, used to keep the grab offset steady. */
+  anchorOf(id: string): { x: number; y: number } | null {
+    const sprite = this.sprites.get(id);
+    return sprite ? { x: sprite.position.x, y: sprite.position.y } : null;
+  }
+
+  get tileWidth(): number {
+    return TILE_WIDTH;
   }
 }

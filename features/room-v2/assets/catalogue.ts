@@ -40,6 +40,8 @@ export type CatalogueItem = {
   interaction: Interaction;
   /** True when the sprite reads correctly mirrored left to right. */
   flip: boolean;
+  /** Turns the piece accepts, in degrees. Wall pieces only accept 0. */
+  rotations: number[];
   /** Colour slots a future palette swap may repaint. */
   recolor: string[];
 };

@@ -87,12 +87,12 @@
     { "key": "plant.topiary", "cx": 0, "cy": 22 },
 
     { "key": "wall.hanging.plant", "cx": 1, "cy": 0, "lift": 60 },
-    { "key": "wall.banner.gold", "cx": 5, "cy": 0, "lift": 42 },
-    { "key": "wall.mirror.gold", "cx": 6, "cy": 0, "lift": 48 },
+    { "key": "wall.banner.gold", "cx": 7, "cy": 0, "lift": 42 },
+    { "key": "wall.mirror.gold", "cx": 8, "cy": 0, "lift": 48 },
     { "key": "wall.shelf.jars", "cx": 10, "cy": 0, "lift": 40 },
     { "key": "wall.banner.red", "cx": 12, "cy": 0, "lift": 42 },
-    { "key": "wall.clock", "cx": 14, "cy": 0, "lift": 54 },
-    { "key": "wall.shelf.jars", "cx": 17, "cy": 0, "lift": 40 },
+    { "key": "wall.clock", "cx": 18, "cy": 0, "lift": 54 },
+    { "key": "wall.shelf.jars", "cx": 20, "cy": 0, "lift": 40 },
     { "key": "wall.mirror.gold", "cx": 21, "cy": 0, "lift": 48 },
     { "key": "wall.hanging.plant", "cx": 0, "cy": 8, "lift": 60, "wall": "west" }
   ]

@@ -611,6 +611,54 @@ default view always uses the real packs.
 
 ### Not verified
 
+## 15. Our Room V2 — the placement editor
+
+`/room-v2` now has a **Decorate** button. It is off by default, so the room still opens as a
+read-only dollhouse. In decorate mode the floor grid appears, pieces can be picked up and the
+furniture panel opens.
+
+### What a person can do
+
+- **Drag a piece.** It snaps to the 24 x 24 grid, a soft highlight shows the cells it will take,
+  and its depth follows the cell it would land on. A drop outside the room, or a wall piece on a
+  window or the doorway, is refused and the piece goes back.
+- **Click to select, Escape to deselect.** Arrow keys nudge by one cell; Delete or Backspace
+  removes the piece. `R` rotates, `F` flips.
+- **Rotate and flip** from the toolbar too. Rotation comes from the catalogue's `rotations`
+  field, and a quarter turn swaps the width and depth of the footprint. Wall pieces only accept
+  one rotation because they hang flat on a 2:1 wall face.
+- **Add furniture** from the side panel: 76 pieces in their 12 categories, each with its sprite
+  and name. A new piece lands in the middle of the room, or on a free wall cell for wall pieces.
+- **Undo and redo** with the buttons, ⌘/Ctrl+Z and ⌘/Ctrl+Shift+Z (or Ctrl+Y). The last 40
+  actions are kept.
+- **Pan and zoom as before**: mouse drag or one finger on the floor, two fingers to pinch, wheel
+  to zoom, double click to fit. In decorate mode a drag that starts on a piece moves it; a drag
+  that starts on the floor pans.
+
+### What is saved, and when
+
+Only `room_v2_objects` is written. A change is debounced by 700 ms, so one drag is one save.
+Each save sends the smallest diff (inserts, updates, deletes) and every update or delete carries
+the revision the browser loaded. If the row moved on, the revision trigger and the
+`.eq('revision', …)` filter refuse the write, the chip turns red with a plain message, and the
+room falls back to the last saved state. Nothing is half-written.
+
+The first visit to an empty room writes the 87 starting placements, so both members open the
+same furnished room.
+
+The chip beside the title shows `View only`, `Decorate`, `Saving…`, `Saved` or `Not saved`.
+
+### Limits
+
+- The art has one view per piece, so a quarter turn mirrors the sprite and swaps the footprint
+  instead of showing newly drawn angles. Flip is exact art; rotation is the closest honest
+  approximation without more sprites.
+- There is no realtime push yet: the other person sees a change after they reload.
+- `python3 scripts/room-v2-hit-test.py` checks picking, occlusion and the drop rules offscreen.
+  The Pixi canvas itself was still not seen running here (no WebGL in this browser).
+
+## 16. Not verified (art step)
+
 - **The canvas was not seen rendering in a browser.** The cloud browser cannot run WebGL (a
   bare Pixi `Application.init` hangs there too), so the room was checked by rendering it
   offscreen with `scripts/room-v2-preview.py` — same atlas, same placements, same depth rule —

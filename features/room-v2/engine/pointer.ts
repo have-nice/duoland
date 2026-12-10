@@ -1,20 +1,45 @@
 /**
- * Pointer, wheel and touch controls for the V2 camera.
+ * Pointer, wheel and touch controls for the V2 room.
  *
- * One finger drags (pan), two fingers pinch (zoom) and move together (pan),
- * the wheel zooms at the cursor, and a double click or double tap fits the
- * whole dollhouse again.
+ * View mode: one finger or the mouse pans, two fingers pinch, wheel zooms,
+ * double click fits the whole house.
+ *
+ * Decorate mode: pressing on a piece picks it up and drags it, pressing on the
+ * floor pans, two fingers always pan and zoom (and put a dragged piece back).
  */
 import type { IsoCamera } from "./camera";
 
 type LocalPoint = { x: number; y: number };
 
-export function attachCameraControls(canvas: HTMLCanvasElement, camera: IsoCamera): () => void {
+export type RoomPointerHandlers = {
+  /** True in decorate mode; view mode never drags a piece. */
+  isDecorate: () => boolean;
+  /** Item id under a screen point, or null. */
+  pick: (x: number, y: number) => string | null;
+  beginDrag: (id: string, x: number, y: number) => void;
+  moveDrag: (id: string, x: number, y: number) => void;
+  endDrag: (id: string) => void;
+  cancelDrag: () => void;
+  /** A tap without movement. `id` is null for empty floor. */
+  tap: (id: string | null) => void;
+};
+
+/** Movement under this many pixels still counts as a tap. */
+const TAP_SLOP = 4;
+
+export function attachCameraControls(
+  canvas: HTMLCanvasElement,
+  camera: IsoCamera,
+  handlers: RoomPointerHandlers,
+): () => void {
   const points = new Map<number, LocalPoint>();
   let pinch: { distance: number; mid: LocalPoint } | null = null;
-  let last: LocalPoint | null = null;
+  let panLast: LocalPoint | null = null;
+  let dragId: string | null = null;
+  let downPoint: LocalPoint | null = null;
+  let moved = false;
 
-  const localPoint = (clientX: number, clientY: number): LocalPoint => {
+  const local = (clientX: number, clientY: number): LocalPoint => {
     const rect = canvas.getBoundingClientRect();
     return { x: clientX - rect.left, y: clientY - rect.top };
   };
@@ -28,29 +53,56 @@ export function attachCameraControls(canvas: HTMLCanvasElement, camera: IsoCamer
     };
   };
 
+  const stopDrag = () => {
+    if (dragId) {
+      handlers.cancelDrag();
+      dragId = null;
+    }
+  };
+
   const onWheel = (event: WheelEvent) => {
     event.preventDefault();
-    const point = localPoint(event.clientX, event.clientY);
+    const point = local(event.clientX, event.clientY);
     const step = event.deltaMode === 1 ? 0.05 : 0.0015;
     camera.zoomAt(point.x, point.y, Math.exp(-event.deltaY * step));
   };
 
   const onPointerDown = (event: PointerEvent) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
+    const point = local(event.clientX, event.clientY);
     canvas.setPointerCapture(event.pointerId);
-    points.set(event.pointerId, localPoint(event.clientX, event.clientY));
-    if (points.size === 1) {
-      last = points.get(event.pointerId) ?? null;
-      pinch = null;
-    } else if (points.size === 2) {
+    points.set(event.pointerId, point);
+
+    if (points.size >= 2) {
+      // Two fingers: a dragged piece goes back, then pan and zoom take over.
+      if (dragId) stopDrag();
       pinch = pinchState();
-      last = null;
+      panLast = null;
+      return;
     }
+
+    downPoint = point;
+    moved = false;
+
+    if (handlers.isDecorate()) {
+      const id = handlers.pick(point.x, point.y);
+      if (id) {
+        dragId = id;
+        handlers.beginDrag(id, point.x, point.y);
+        return;
+      }
+    }
+
+    panLast = point;
+    pinch = null;
   };
 
   const onPointerMove = (event: PointerEvent) => {
     if (!points.has(event.pointerId)) return;
-    points.set(event.pointerId, localPoint(event.clientX, event.clientY));
+    const point = local(event.clientX, event.clientY);
+    points.set(event.pointerId, point);
+
+    if (downPoint && Math.hypot(point.x - downPoint.x, point.y - downPoint.y) > TAP_SLOP) moved = true;
 
     if (points.size >= 2) {
       const next = pinchState();
@@ -63,21 +115,38 @@ export function attachCameraControls(canvas: HTMLCanvasElement, camera: IsoCamer
       return;
     }
 
-    const point = points.get(event.pointerId);
-    if (point && last) {
-      camera.panBy(point.x - last.x, point.y - last.y);
-      last = point;
+    if (dragId) {
+      handlers.moveDrag(dragId, point.x, point.y);
+      return;
+    }
+
+    if (panLast) {
+      camera.panBy(point.x - panLast.x, point.y - panLast.y);
+      panLast = point;
     }
   };
 
   const onPointerUp = (event: PointerEvent) => {
     points.delete(event.pointerId);
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
+
     if (points.size === 0) {
-      last = null;
       pinch = null;
-    } else if (points.size === 1) {
-      last = [...points.values()][0] ?? null;
+      panLast = null;
+
+      if (dragId) {
+        handlers.endDrag(dragId);
+        dragId = null;
+      } else if (!moved && handlers.isDecorate()) {
+        handlers.tap(null);
+      }
+      downPoint = null;
+      moved = false;
+      return;
+    }
+
+    if (points.size === 1) {
+      panLast = [...points.values()][0] ?? null;
       pinch = null;
     }
   };

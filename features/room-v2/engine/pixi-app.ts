@@ -1,20 +1,36 @@
 /**
  * Pixi bootstrap for Our Room V2.
  *
- * One WebGL canvas, one world container, one camera. React mounts this once and
- * never re-renders it: pan and zoom stay on the renderer, not in the UI tree.
+ * One WebGL canvas, one world container, one camera. React owns the list of
+ * placed pieces; this layer turns pointer input into camera moves and piece
+ * drags, and reports drops back to React without re-rendering anything itself.
  */
 import { Application } from "pixi.js";
 
-import { INITIAL_LAYOUT } from "../assets/layout";
 import { USE_PLACEHOLDER_ART, loadAtlas } from "../assets/manifest";
+import {
+  footprintOf,
+  isPlacementLegal,
+  type PlacedItem,
+} from "../state/room-v2-model";
 import { IsoCamera } from "./camera";
 import { roomBounds, screenToGrid } from "./iso";
 import { PALETTE } from "./palette";
-import { PlaceholderScene } from "./placeholder-scene";
 import { createPlaceholderAtlas } from "./placeholder-atlas";
+import { PlaceholderScene } from "./placeholder-scene";
 import { attachCameraControls } from "./pointer";
 import { RoomScene } from "./room-scene";
+
+export type DropCell = { x: number; y: number };
+
+export type RoomV2Callbacks = {
+  /** A piece was pressed (or the floor was tapped, with null). */
+  onSelect: (id: string | null) => void;
+  /** A dragged piece would land on this cell. */
+  onDragPreview: (id: string, cell: DropCell, valid: boolean) => void;
+  /** The piece was released; `valid` false means it went back. */
+  onDrop: (id: string, cell: DropCell, valid: boolean) => void;
+};
 
 export type RoomV2Handle = {
   destroy: () => void;
@@ -23,14 +39,17 @@ export type RoomV2Handle = {
   zoomOut: () => void;
   /** Grid cell under a screen point, relative to the canvas. */
   cellAt: (screenX: number, screenY: number) => { x: number; y: number };
+  setItems: (items: readonly PlacedItem[]) => void;
+  setDecorate: (on: boolean) => void;
+  setSelection: (id: string | null) => void;
+  /** Puts a dragged piece back under its item and drops the highlight. */
+  cancelDrag: () => void;
 };
 
 /** How long the renderer may take to come up before we give up. */
 const INIT_TIMEOUT_MS = 8000;
 
 function targetPixelRatio(): number {
-  // The browser's own zoom is already handled by CSS; 2x keeps sprites crisp
-  // on a retina phone without a 3x fill rate cost.
   return Math.min(window.devicePixelRatio || 1, 2);
 }
 
@@ -71,7 +90,11 @@ async function initRenderer(app: Application): Promise<void> {
   }
 }
 
-export async function mountRoomV2(host: HTMLElement): Promise<RoomV2Handle> {
+export async function mountRoomV2(
+  host: HTMLElement,
+  callbacks: RoomV2Callbacks,
+  initial: { items: readonly PlacedItem[]; decorate: boolean },
+): Promise<RoomV2Handle> {
   const app = new Application();
   await initRenderer(app);
 
@@ -82,20 +105,111 @@ export async function mountRoomV2(host: HTMLElement): Promise<RoomV2Handle> {
   canvas.style.touchAction = "none";
   host.appendChild(canvas);
 
-  // The room is static: draw when the camera or the size changes, not 60 times
-  // a second. Animations (lamps, characters) will start the ticker later.
   app.ticker.stop();
   const render = () => app.render();
 
-  let scene: RoomScene | PlaceholderScene;
+  let scene: RoomScene | null = null;
   if (USE_PLACEHOLDER_ART) {
-    scene = new PlaceholderScene(createPlaceholderAtlas());
+    app.stage.addChild(new PlaceholderScene(createPlaceholderAtlas()).world);
   } else {
-    scene = new RoomScene(await loadAtlas(), INITIAL_LAYOUT);
+    scene = new RoomScene(await loadAtlas());
+    scene.setItems(initial.items);
+    scene.setDecorate(initial.decorate);
+    app.stage.addChild(scene.world);
   }
-  app.stage.addChild(scene.world);
 
-  const camera = new IsoCamera(scene.world, roomBounds(), render);
+  const world = scene?.world ?? app.stage.children[0];
+  const camera = new IsoCamera(world, roomBounds(), render);
+
+  let decorate = initial.decorate;
+  const itemsById = new Map<string, PlacedItem>();
+  for (const item of initial.items) itemsById.set(item.id, item);
+
+  let drag: { id: string; offsetX: number; offsetY: number; cell: DropCell; valid: boolean } | null = null;
+
+  const worldPoint = (screenX: number, screenY: number) => camera.screenToWorld(screenX, screenY);
+
+  const beginDrag = (id: string, sx: number, sy: number) => {
+    if (!scene) return;
+    const item = itemsById.get(id);
+    const anchor = scene.anchorOf(id);
+    if (!item || !anchor) return;
+    const point = worldPoint(sx, sy);
+    drag = {
+      id,
+      offsetX: point.x - anchor.x,
+      offsetY: point.y - anchor.y,
+      cell: { x: item.cx, y: item.cy },
+      valid: true,
+    };
+    scene.setSelection(id);
+    callbacks.onSelect(id);
+  };
+
+  const moveDrag = (id: string, sx: number, sy: number) => {
+    if (!scene || !drag || drag.id !== id) return;
+    const item = itemsById.get(id);
+    if (!item) return;
+
+    const point = worldPoint(sx, sy);
+    const anchorX = point.x - drag.offsetX;
+    const anchorY = point.y - drag.offsetY;
+    // The sprite anchor is the front corner of the footprint, so the cell falls
+    // out of the anchor position and the footprint size.
+    const [width, depth] = footprintOf(item);
+    const grid = screenToGrid(anchorX, anchorY);
+    const cx = Math.round(grid.x - width);
+    const cy = Math.round(grid.y - depth);
+    const candidate: PlacedItem = { ...item, cx, cy };
+    const valid = isPlacementLegal(candidate);
+
+    drag.cell = { x: cx, y: cy };
+    drag.valid = valid;
+
+    scene.dragTo(id, point.x, point.y, drag.offsetX, drag.offsetY, candidate);
+    const cells = [];
+    for (let x = cx; x < cx + width; x += 1) {
+      for (let y = cy; y < cy + depth; y += 1) cells.push({ x, y });
+    }
+    scene.setHighlight(cells, valid);
+    callbacks.onDragPreview(id, drag.cell, valid);
+  };
+
+  const endDrag = (id: string) => {
+    if (!drag || drag.id !== id) return;
+    const { cell, valid } = drag;
+    drag = null;
+    scene?.endDrag();
+    scene?.setHighlight(null, true);
+    if (valid) {
+      callbacks.onDrop(id, cell, true);
+    } else {
+      scene?.refresh(id);
+      callbacks.onDrop(id, cell, false);
+    }
+  };
+
+  const cancelDrag = () => {
+    if (!drag) return;
+    scene?.endDrag();
+    scene?.setHighlight(null, true);
+    scene?.refresh(drag.id);
+    drag = null;
+  };
+
+  const controls = attachCameraControls(canvas, camera, {
+    isDecorate: () => decorate,
+    pick: (x, y) => {
+      if (!scene) return null;
+      const point = worldPoint(x, y);
+      return scene.hitTest(point.x, point.y);
+    },
+    beginDrag,
+    moveDrag,
+    endDrag,
+    cancelDrag,
+    tap: (id) => callbacks.onSelect(id),
+  });
 
   const resize = () => {
     const rect = host.getBoundingClientRect();
@@ -112,8 +226,6 @@ export async function mountRoomV2(host: HTMLElement): Promise<RoomV2Handle> {
   const observer = new ResizeObserver(resize);
   observer.observe(host);
 
-  // A monitor change or a browser zoom changes devicePixelRatio: rebuild the
-  // backing store so pixels stay square and crisp.
   let dprQuery: MediaQueryList | null = null;
   const onDprChange = () => {
     app.renderer.resolution = targetPixelRatio();
@@ -127,18 +239,15 @@ export async function mountRoomV2(host: HTMLElement): Promise<RoomV2Handle> {
   };
   watchDpr();
 
-  // A background tab keeps the last frame; redraw when it comes back.
   const onVisibility = () => {
     if (!document.hidden) app.render();
   };
   document.addEventListener("visibilitychange", onVisibility);
 
-  const detachControls = attachCameraControls(canvas, camera);
-
   return {
     destroy: () => {
       observer.disconnect();
-      detachControls();
+      controls();
       dprQuery?.removeEventListener("change", onDprChange);
       document.removeEventListener("visibilitychange", onVisibility);
       app.destroy({ removeView: true }, { children: true });
@@ -147,8 +256,20 @@ export async function mountRoomV2(host: HTMLElement): Promise<RoomV2Handle> {
     zoomIn: () => camera.zoomBy(1.2),
     zoomOut: () => camera.zoomBy(1 / 1.2),
     cellAt: (screenX, screenY) => {
-      const world = camera.screenToWorld(screenX, screenY);
-      return screenToGrid(world.x, world.y);
+      const point = worldPoint(screenX, screenY);
+      return screenToGrid(point.x, point.y);
     },
+    setItems: (items) => {
+      itemsById.clear();
+      for (const item of items) itemsById.set(item.id, item);
+      scene?.setItems(items);
+    },
+    setDecorate: (on) => {
+      decorate = on;
+      scene?.setDecorate(on);
+      if (!on) cancelDrag();
+    },
+    setSelection: (id) => scene?.setSelection(id),
+    cancelDrag,
   };
 }
