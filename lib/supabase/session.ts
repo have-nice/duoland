@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { isSupabaseConfigured, supabaseConfig } from "@/lib/env";
 
-const PROTECTED_PREFIXES = ["/dashboard", "/chat", "/profile", "/setup", "/room", "/pet", "/memories"];
+const PROTECTED_PREFIXES = ["/dashboard", "/chat", "/profile", "/setup", "/room", "/room-v2", "/pet", "/memories"];
 const AUTH_PAGES = ["/login", "/register", "/forgot-password"];
 
 /**

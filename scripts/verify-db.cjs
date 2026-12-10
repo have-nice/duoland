@@ -637,6 +637,232 @@ async function main() {
     const partnerNoteDelete = await b.query("delete from public.room_notes where id = $1", [noteId]);
     record("partner can remove a note", partnerNoteDelete.rowCount === 1);
 
+    // ------------------------------------------------------------------
+    // Our Room V2 — configuration, objects, notes, characters, isolation
+    // ------------------------------------------------------------------
+    const v2Config = await a.query(
+      "insert into public.room_v2_configurations (space_id, updated_by) values ($1, $2) returning wallpaper, floor, lighting, revision",
+      [spaceId, ids.a],
+    );
+    record(
+      "V2: a member can open the room with defaults",
+      v2Config.rows[0]?.wallpaper === "cream_paper" &&
+        v2Config.rows[0]?.floor === "oak_plank" &&
+        Number(v2Config.rows[0]?.revision) === 1,
+    );
+
+    const v2Duplicate = await expectError(
+      a.query("insert into public.room_v2_configurations (space_id, updated_by) values ($1, $2)", [spaceId, ids.a]),
+      "duplicate key",
+    );
+    record("V2: one configuration per space is enforced", v2Duplicate);
+
+    const v2BadWallpaper = await expectError(
+      a.query("update public.room_v2_configurations set wallpaper = 'neon', revision = 2 where space_id = $1", [spaceId]),
+      "room_v2_configurations_wallpaper_check",
+    );
+    record("V2: unknown wallpapers are rejected", v2BadWallpaper);
+
+    const v2PartnerUpdate = await b.query(
+      "update public.room_v2_configurations set lighting = 'sunset', revision = 2, updated_by = $2 where space_id = $1 and revision = 1 returning lighting, revision",
+      [spaceId, ids.b],
+    );
+    record(
+      "V2: the partner can change the configuration and the revision advances",
+      v2PartnerUpdate.rows[0]?.lighting === "sunset" && Number(v2PartnerUpdate.rows[0]?.revision) === 2,
+    );
+
+    const v2StaleConfig = await a.query(
+      "update public.room_v2_configurations set lighting = 'morning', revision = 2, updated_by = $2 where space_id = $1 and revision = 1",
+      [spaceId, ids.a],
+    );
+    record("V2: a configuration write with an old revision is rejected", v2StaleConfig.rowCount === 0);
+
+    const v2Unadvanced = await expectError(
+      a.query("update public.room_v2_configurations set lighting = 'morning' where space_id = $1", [spaceId]),
+      "STALE_REVISION",
+    );
+    record("V2: an update that does not advance the revision raises STALE_REVISION", v2Unadvanced);
+
+    const v2SpoofConfig = await expectError(
+      b.query(
+        "update public.room_v2_configurations set lighting = 'dawn', revision = 3, updated_by = $2 where space_id = $1 and revision = 2",
+        [spaceId, ids.a],
+      ),
+      "row-level security",
+    );
+    record("V2: a member cannot change the configuration as the other member", v2SpoofConfig);
+
+    const v2OutsiderConfig = await c.query("select space_id from public.room_v2_configurations where space_id = $1", [spaceId]);
+    record("V2: an outsider cannot read the configuration", v2OutsiderConfig.rows.length === 0);
+
+    const v2OutsiderConfigWrite = await c.query(
+      "update public.room_v2_configurations set lighting = 'dawn', revision = 3 where space_id = $1",
+      [spaceId],
+    );
+    record("V2: an outsider cannot change the configuration", v2OutsiderConfigWrite.rowCount === 0);
+
+    const v2Object = await a.query(
+      "insert into public.room_v2_objects (space_id, catalogue_id, layer, cell_x, cell_y, created_by, updated_by) values ($1, 'test_crate', 'floor', 4, 6, $2, $2) returning id, revision",
+      [spaceId, ids.a],
+    );
+    const v2ObjectId = v2Object.rows[0]?.id;
+    record("V2: a member can place an object", Boolean(v2ObjectId) && Number(v2Object.rows[0]?.revision) === 1);
+
+    const v2BadCell = await expectError(
+      a.query(
+        "insert into public.room_v2_objects (space_id, catalogue_id, cell_x, cell_y, created_by, updated_by) values ($1, 'test_crate', 24, 5, $2, $2)",
+        [spaceId, ids.a],
+      ),
+      "room_v2_objects_cell_x_check",
+    );
+    record("V2: a cell outside the 24x24 grid is rejected", v2BadCell);
+
+    const v2BadCellY = await expectError(
+      a.query(
+        "insert into public.room_v2_objects (space_id, catalogue_id, cell_x, cell_y, created_by, updated_by) values ($1, 'test_crate', 5, -1, $2, $2)",
+        [spaceId, ids.a],
+      ),
+      "room_v2_objects_cell_y_check",
+    );
+    record("V2: a negative cell is rejected", v2BadCellY);
+
+    const v2BadRotation = await expectError(
+      a.query(
+        "insert into public.room_v2_objects (space_id, catalogue_id, cell_x, cell_y, rotation, created_by, updated_by) values ($1, 'test_crate', 5, 5, 45, $2, $2)",
+        [spaceId, ids.a],
+      ),
+      "room_v2_objects_rotation_check",
+    );
+    record("V2: rotations other than 0/90/180/270 are rejected", v2BadRotation);
+
+    const v2BadLayer = await expectError(
+      a.query(
+        "insert into public.room_v2_objects (space_id, catalogue_id, layer, cell_x, cell_y, created_by, updated_by) values ($1, 'test_crate', 'ceiling', 5, 5, $2, $2)",
+        [spaceId, ids.a],
+      ),
+      "room_v2_objects_layer_check",
+    );
+    record("V2: unknown layers are rejected", v2BadLayer);
+
+    const v2BadKey = await expectError(
+      a.query(
+        "insert into public.room_v2_objects (space_id, catalogue_id, cell_x, cell_y, created_by, updated_by) values ($1, 'Not A Key', 5, 5, $2, $2)",
+        [spaceId, ids.a],
+      ),
+      "room_v2_objects_catalogue_id_check",
+    );
+    record("V2: sprite keys must be lowercase catalogue ids", v2BadKey);
+
+    const v2SpoofObject = await expectError(
+      b.query(
+        "insert into public.room_v2_objects (space_id, catalogue_id, cell_x, cell_y, created_by, updated_by) values ($1, 'test_crate', 5, 5, $2, $2)",
+        [spaceId, ids.a],
+      ),
+      "row-level security",
+    );
+    record("V2: a member cannot place an object as the other member", v2SpoofObject);
+
+    const v2OutsiderObject = await expectError(
+      c.query(
+        "insert into public.room_v2_objects (space_id, catalogue_id, cell_x, cell_y, created_by, updated_by) values ($1, 'test_crate', 5, 5, $2, $2)",
+        [spaceId, ids.c],
+      ),
+      "row-level security",
+    );
+    record("V2: an outsider cannot place an object", v2OutsiderObject);
+
+    const v2Move = await b.query(
+      "update public.room_v2_objects set cell_x = 7, cell_y = 8, revision = 2, updated_by = $2 where id = $1 and revision = 1 returning cell_x, cell_y, revision",
+      [v2ObjectId, ids.b],
+    );
+    record(
+      "V2: the partner can move the same object and the revision advances",
+      Number(v2Move.rows[0]?.cell_x) === 7 && Number(v2Move.rows[0]?.revision) === 2,
+    );
+
+    const v2StaleMove = await a.query(
+      "update public.room_v2_objects set cell_x = 1, revision = 2, updated_by = $2 where id = $1 and revision = 1",
+      [v2ObjectId, ids.a],
+    );
+    record("V2: an object move with an old revision is rejected", v2StaleMove.rowCount === 0);
+
+    const v2OutsiderObjectRead = await c.query("select id from public.room_v2_objects where space_id = $1", [spaceId]);
+    record("V2: an outsider cannot read objects", v2OutsiderObjectRead.rows.length === 0);
+
+    const v2OutsiderMove = await c.query("update public.room_v2_objects set cell_x = 0 where id = $1", [v2ObjectId]);
+    record("V2: an outsider cannot move an object", v2OutsiderMove.rowCount === 0);
+
+    const v2OutsiderDelete = await c.query("delete from public.room_v2_objects where id = $1", [v2ObjectId]);
+    record("V2: an outsider cannot delete an object", v2OutsiderDelete.rowCount === 0);
+
+    const v2Note = await a.query(
+      "insert into public.room_v2_notes (space_id, body, color, face, cell_x, cell_y, created_by, updated_by) values ($1, 'water the fern', 'mint', 'wall', 3, 2, $2, $2) returning id, revision",
+      [spaceId, ids.a],
+    );
+    record("V2: a member can pin a note", Boolean(v2Note.rows[0]?.id));
+
+    const v2EmptyNote = await expectError(
+      a.query(
+        "insert into public.room_v2_notes (space_id, body, cell_x, cell_y, created_by, updated_by) values ($1, '   ', 3, 3, $2, $2)",
+        [spaceId, ids.a],
+      ),
+      "room_v2_notes_body_check",
+    );
+    record("V2: an empty or untrimmed note is rejected", v2EmptyNote);
+
+    const v2OutsiderNotes = await c.query("select id from public.room_v2_notes where space_id = $1", [spaceId]);
+    record("V2: an outsider cannot read notes", v2OutsiderNotes.rows.length === 0);
+
+    const v2PartnerNote = await b.query(
+      "update public.room_v2_notes set body = 'water the fern twice', revision = 2, updated_by = $2 where id = $1 and revision = 1 returning body",
+      [v2Note.rows[0].id, ids.b],
+    );
+    record("V2: the partner can edit a note", v2PartnerNote.rows[0]?.body === "water the fern twice");
+
+    const v2Character = await a.query(
+      "insert into public.room_v2_character_states (space_id, user_id, sprite_key) values ($1, $2, 'resident_default') returning revision",
+      [spaceId, ids.a],
+    );
+    record("V2: a member can store their own character", Number(v2Character.rows[0]?.revision) === 1);
+
+    const v2ForeignCharacter = await expectError(
+      a.query(
+        "insert into public.room_v2_character_states (space_id, user_id) values ($1, $2)",
+        [spaceId, ids.b],
+      ),
+      "row-level security",
+    );
+    record("V2: a member cannot create a character for the other member", v2ForeignCharacter);
+
+    const v2OutsiderCharacter = await c.query("select user_id from public.room_v2_character_states where space_id = $1", [spaceId]);
+    record("V2: an outsider cannot read characters", v2OutsiderCharacter.rows.length === 0);
+
+    const v2OwnCharacter = await a.query(
+      "update public.room_v2_character_states set facing = 's', pose = 'sit', revision = 2 where space_id = $1 and user_id = $2 and revision = 1 returning pose",
+      [spaceId, ids.a],
+    );
+    record("V2: a member can update their own character", v2OwnCharacter.rows[0]?.pose === "sit");
+
+    await a.query("select set_config('duoland.realtime_topic', $1, false)", [`room-v2:${spaceId}`]);
+    const v2Channel = await a
+      .query("insert into realtime.messages (topic, extension, event, payload) values ($1, 'presence', 'sync', '{}'::jsonb)", [
+        `room-v2:${spaceId}`,
+      ])
+      .then(() => true)
+      .catch(() => false);
+    record("V2: a member may publish on the room-v2 channel", v2Channel);
+
+    await c.query("select set_config('duoland.realtime_topic', $1, false)", [`room-v2:${spaceId}`]);
+    const v2OutsideChannel = await c
+      .query("insert into realtime.messages (topic, extension, event, payload) values ($1, 'presence', 'sync', '{}'::jsonb)", [
+        `room-v2:${spaceId}`,
+      ])
+      .then(() => true)
+      .catch(() => false);
+    record("V2: an outsider may not publish on the room-v2 channel", !v2OutsideChannel);
+    await c.query("select set_config('duoland.realtime_topic', '', false)");
+
     await a.end();
     await b.end();
     await c.end();
